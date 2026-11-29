@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +21,7 @@ import 'package:phoenix/data/precis_pack.dart';
 import 'package:phoenix/domain/precis_search.dart';
 import 'package:phoenix/domain/omr/exam_pattern.dart';
 import 'package:phoenix/domain/omr/progress.dart';
+import 'package:phoenix/domain/parade_state.dart';
 import 'package:phoenix/features/cadet/diary_entry_screen.dart';
 import 'package:phoenix/features/cadet/edit_profile_screen.dart';
 
@@ -205,6 +206,21 @@ class FakeUnitRepo implements UnitRepository {
 
   @override
   Future<void> deleteCadetRecord(String id) async => records.removeWhere((r) => r.id == id);
+
+  final marksByEvent = <String, Map<String, Mark>>{};
+
+  @override
+  Future<List<CadetRecord>> unitCadetList() async => [
+        for (final r in records)
+          CadetRecord(id: r.id, data: {for (final k in ['regt_no', 'name', 'rank', 'wing', 'enrol_year']) k: r.data[k]}),
+      ];
+
+  @override
+  Future<Map<String, Mark>> attendanceMarks(String eventId) async => Map.of(marksByEvent[eventId] ?? const {});
+
+  @override
+  Future<void> saveAttendance(String eventId, Map<String, Mark> marks) async =>
+      (marksByEvent[eventId] ??= {}).addAll(marks);
 
   // Anonymous queries: stored by ticket, never by person (like the server).
   final queriesByTicket = <String, AnonQuery>{};
@@ -1194,6 +1210,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.records, isEmpty);
     expect(find.text('LEFT CADET'), findsNothing);
+  });
+
+  testWidgets('parade state: starts from the roll-call, mark P / A / Camp, copy the WhatsApp message', (tester) async {
+    String? clip;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') clip = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    const csm = AppUser(id: 'u7', fullName: 'Kiran Rao', role: AppRole.seniorCadet, appointment: Appointment.csm,
+        unitName: 'Test Unit', unitId: 'unit-1');
+    final repo = FakeUnitRepo();
+    repo.records.addAll([
+      CadetRecord(id: 'c1', data: const {'regt_no': 'KA2026SWIA9990001', 'name': 'MEERA NAIR', 'wing': 'SW', 'enrol_year': 2026, 'rank': 'CDT'}),
+      CadetRecord(id: 'c2', data: const {'regt_no': 'KA2026SDIA9990002', 'name': 'ARUN DEV', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}),
+      CadetRecord(id: 'c3', data: const {'regt_no': 'KA2025SDIA9990003', 'name': 'ROHIT S', 'wing': 'SD', 'enrol_year': 2025, 'rank': 'SGT'}),
+    ]);
+    repo.eventsList.add(CalendarEvent(id: 'p1', title: 'Saturday parade', kind: EventKind.parade,
+        startsAt: DateTime(2026, 11, 28, 7), endsAt: DateTime(2026, 11, 28, 12), needsResponse: true));
+    repo.responsesList.add(EventResponse(eventId: 'p1', cadetId: 'u1', cadetName: 'Meera Nair', status: Attendance.coming));
+    final (c, _) = await pumpLive(tester, csm, repo: repo, size: const Size(1280, 1400));
+    c.read(routerProvider).push(Routes.event('p1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Parade state (attendance)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Started from the roll-call: 1 said they are coming'), findsOneWidget);
+    await tester.tap(find.text('Mark the other 2 present'));
+    await tester.pump();
+    // Rohit is away at camp
+    await tester.tap(find.descendant(of: find.widgetWithText(ListTile, 'ROHIT S'), matching: find.text('Camp')));
+    await tester.pump();
+    await tester.tap(find.text('Copy for WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(repo.marksByEvent['p1'], {'c1': Mark.present, 'c2': Mark.present, 'c3': Mark.camp});
+    expect(clip, startsWith('Jai Hind\n*Parade state · RVCE*\nSat 28/11/2026 · 0700-1200'));
+    expect(clip, contains('*1st Years* (strength 2)\nSDs: 01 present, 00 absent\nSWs: 01 present, 00 absent\nPresent: 2 of 2'));
+    expect(clip, contains('*2nd Years* (strength 1)\nSDs: 00 present + 1 in camp, 00 absent'));
+    expect(clip, contains('*Total present: 3 of 3*'));
+    expect(clip, contains('*In camp (1)*\n2nd yr SDs: SGT ROHIT S'));
   });
 
   group('row mapping', () {

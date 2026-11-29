@@ -13,6 +13,7 @@ import '../../data/providers.dart';
 import '../../data/unit_repository.dart';
 import '../../domain/roll_call.dart';
 import '../command/nominal_roll_screen.dart';
+import '../command/parade_state_screen.dart';
 import 'widgets.dart';
 
 /// Everyone's replies to one event (admins), reloaded on demand.
@@ -65,6 +66,14 @@ class EventScreen extends ConsumerWidget {
         if (e.details != null && e.details!.trim().isNotEmpty) ...[
           const SizedBox(height: Space.lg),
           Card(child: Padding(padding: const EdgeInsets.all(Space.lg), child: SelectableText(e.details!, style: t.bodyLarge))),
+        ],
+        if (admin) ...[
+          const SizedBox(height: Space.lg),
+          FilledButton.tonalIcon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ParadeStateScreen(event: e))),
+            icon: const Icon(Icons.fact_check_outlined),
+            label: Text(e.kind == EventKind.parade ? 'Parade state (attendance)' : 'Attendance and parade state'),
+          ),
         ],
         if (e.needsResponse) ...[
           const SectionHeader('Your reply'),

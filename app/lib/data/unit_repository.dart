@@ -11,6 +11,7 @@ import 'models/test.dart';
 import 'models/user.dart';
 import 'models/ustaad.dart';
 import '../domain/omr/progress.dart';
+import '../domain/parade_state.dart';
 import '../domain/precis_search.dart';
 
 /// Everything a signed-in member reads or writes for their unit.
@@ -87,6 +88,12 @@ abstract interface class UnitRepository {
 
   /// A cadet who left NCC: their details are deleted.
   Future<void> deleteCadetRecord(String id);
+
+  // Parade state -------------------------------------------------------------
+  /// All cadets on record with name, rank, regt no, wing and batch only (any admin).
+  Future<List<CadetRecord>> unitCadetList();
+  Future<Map<String, Mark>> attendanceMarks(String eventId);
+  Future<void> saveAttendance(String eventId, Map<String, Mark> marks);
 
   // Anonymous queries -------------------------------------------------------
   /// Sends a query; nothing that names the asker is stored.
@@ -480,6 +487,26 @@ class SupabaseUnitRepository implements UnitRepository {
   Future<void> deleteCadetRecord(String id) => _guard(() async {
         await _client.from('cadet_records').delete().eq('id', id);
       }, 'remove the cadet');
+
+  @override
+  Future<List<CadetRecord>> unitCadetList() => _guard(() async {
+        final rows = await _client.rpc('unit_cadet_list') as List;
+        return [for (final r in rows) CadetRecord(id: r['id'] as String, data: Map<String, Object?>.from(r as Map))];
+      }, 'load the cadet list');
+
+  @override
+  Future<Map<String, Mark>> attendanceMarks(String eventId) => _guard(() async {
+        final rows = await _client.from('attendance_marks').select('record_id, status').eq('event_id', eventId);
+        return {for (final r in rows) r['record_id'] as String: Mark.values.byName(r['status'] as String)};
+      }, 'load the attendance');
+
+  @override
+  Future<void> saveAttendance(String eventId, Map<String, Mark> marks) => _guard(() async {
+        if (marks.isEmpty) return;
+        await _client.from('attendance_marks').upsert([
+          for (final e in marks.entries) {'event_id': eventId, 'record_id': e.key, 'status': e.value.name},
+        ], onConflict: 'event_id,record_id');
+      }, 'save the attendance');
 
   @override
   Future<void> askQuery(String token, {required String subject, required String body, required QueryCategory category, required bool toAllSeniors}) =>
