@@ -161,6 +161,10 @@ class SupabaseUnitRepository implements UnitRepository {
 
   String get _unitId => _user.unitId!;
 
+  /// "column … does not exist": the database is behind the app.
+  static bool _missingColumn(PostgrestException e) =>
+      e.code == '42703' || e.code == 'PGRST204' || e.message.contains('does not exist');
+
   Future<T> _guard<T>(Future<T> Function() run, String doing) async {
     try {
       return await run();
@@ -283,11 +287,22 @@ class SupabaseUnitRepository implements UnitRepository {
 
   @override
   Future<List<Question>> approvedQuestions() => _guard(() async {
-        final rows = await _client
-            .from('questions')
-            .select('id, unit_id, subject, prompt, options, correct_index, explanation, answer_checked, answer_note, adopted_from')
-            .eq('status', 'approved')
-            .limit(5000);
+        List<Map<String, dynamic>> rows;
+        try {
+          rows = await _client
+              .from('questions')
+              .select('id, unit_id, subject, prompt, options, correct_index, explanation, answer_checked, answer_note, adopted_from')
+              .eq('status', 'approved')
+              .limit(5000);
+        } on PostgrestException catch (e) {
+          // A database without the newer columns (setup files 13 / 45 not run yet): load the basics.
+          if (!_missingColumn(e)) rethrow;
+          rows = await _client
+              .from('questions')
+              .select('id, unit_id, subject, prompt, options, correct_index, explanation')
+              .eq('status', 'approved')
+              .limit(5000);
+        }
         // A shared question the unit corrected is replaced by its own copy.
         final adopted = {for (final r in rows) if (r['adopted_from'] != null) r['adopted_from']};
         return [for (final r in rows) if (!adopted.contains(r['id'])) questionFromRow(r)];
@@ -408,11 +423,21 @@ class SupabaseUnitRepository implements UnitRepository {
 
   @override
   Future<List<Question>> testQuestions(String testId) => _guard(() async {
-        final rows = await _client
-            .from('test_questions')
-            .select('position, questions(id, unit_id, subject, prompt, options, correct_index, explanation, answer_checked, answer_note)')
-            .eq('test_id', testId)
-            .order('position');
+        List<Map<String, dynamic>> rows;
+        try {
+          rows = await _client
+              .from('test_questions')
+              .select('position, questions(id, unit_id, subject, prompt, options, correct_index, explanation, answer_checked, answer_note)')
+              .eq('test_id', testId)
+              .order('position');
+        } on PostgrestException catch (e) {
+          if (!_missingColumn(e)) rethrow;
+          rows = await _client
+              .from('test_questions')
+              .select('position, questions(id, unit_id, subject, prompt, options, correct_index, explanation)')
+              .eq('test_id', testId)
+              .order('position');
+        }
         return [
           for (final r in rows)
             if (r['questions'] != null) questionFromRow(r['questions'] as Map<String, dynamic>),
