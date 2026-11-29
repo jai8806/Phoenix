@@ -1284,6 +1284,20 @@ void main() {
     expect(clip, contains('*In camp (1)*\n2nd yr SDs: SGT ROHIT S'));
   });
 
+  testWidgets('Home: Parade state in one tap, adding today\'s parade when there is none', (tester) async {
+    final repo = FakeUnitRepo()
+      ..records.add(CadetRecord(id: 'c1', data: const {'regt_no': 'KA2026SDIA9990001', 'name': 'TEST CADET', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}));
+    await pumpLive(tester, csuoUser, repo: repo, size: const Size(420, 1000));
+    await tester.tap(find.text('Parade state'));
+    await tester.pumpAndSettle();
+    expect(find.text("Start today's parade state?"), findsOneWidget);
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(repo.eventsList.single.kind, EventKind.parade);
+    expect(repo.eventsList.single.startsAt, DateTime(2026, 11, 26, 7));
+    expect(find.text('Copy for WhatsApp'), findsOneWidget);
+  });
+
   group('row mapping', () {
     test('tests and attempts map from database rows', () {
       final t = testFromRow({

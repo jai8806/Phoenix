@@ -67,8 +67,12 @@ void main() {
     final c = await pumpApp(tester, size: const Size(1280, 900));
     await signInAs(tester, AppRole.ano);
     expect(location(c), Routes.overview);
+    // Every weekly job is one tap from Home, grouped
+    for (final s in ['Parade state', 'Roll-calls', 'Nominal roll', 'Camp documents', 'Mock exams', 'Check answers']) {
+      expect(find.text(s), findsOneWidget);
+    }
+    await tester.scrollUntilVisible(find.text('Exam eligible'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('Exam eligible'), findsOneWidget);
-    expect(find.text('Needs attention'.toUpperCase()), findsOneWidget);
   });
 
   testWidgets('an announcement posted by the ANO reaches cadets', (tester) async {
@@ -165,15 +169,22 @@ void main() {
     final c = await pumpApp(tester);
     await signInAs(tester, AppRole.seniorCadet);
     expect(location(c), Routes.overview);
-    await tester.tap(find.byTooltip('Switch to cadet view'));
+    expect(find.text('Home'), findsOneWidget); // bottom bar on phones, no hidden menu
+    await tester.tap(find.text('Cadet view'));
     await tester.pumpAndSettle();
     expect(location(c), Routes.today);
+    // and back from Today's Command Center card
+    await tester.tap(find.text('Command Center'));
+    await tester.pumpAndSettle();
+    expect(location(c), Routes.overview);
   });
 
   testWidgets('signing out returns to sign-in', (tester) async {
     final c = await pumpApp(tester, size: const Size(1280, 900));
     await signInAs(tester, AppRole.ano);
-    await tester.tap(find.byTooltip('Sign out'));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     expect(location(c), Routes.signIn);
     expect(c.read(authControllerProvider), isNull);

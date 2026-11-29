@@ -39,7 +39,10 @@ String _norm(String s) => s.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 /// Nominal roll generator: pick cadets (or everyone coming to an event) and
 /// get the roll as an Excel file in the unit's format. ANO, CSUO, SUO only.
 class NominalRollScreen extends ConsumerStatefulWidget {
-  const NominalRollScreen({super.key, this.eventId});
+  const NominalRollScreen({super.key, this.eventId, this.forCampDocs = false});
+
+  /// Opened for camp documents: says what to do first.
+  final bool forCampDocs;
 
   /// Start from this event's roll-call (everyone who said they are coming).
   final String? eventId;
@@ -148,7 +151,7 @@ class _NominalRollScreenState extends ConsumerState<NominalRollScreen> {
     }
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Nominal roll'),
+        title: Text(widget.forCampDocs ? 'Camp documents' : 'Nominal roll'),
         actions: [
           IconButton(tooltip: 'Add a cadet', icon: const Icon(Icons.person_add_alt), onPressed: () => _edit(null)),
         ],
@@ -173,8 +176,11 @@ class _NominalRollScreenState extends ConsumerState<NominalRollScreen> {
             Expanded(
               child: ListView(padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.xl), children: [
                 Text(
-                  '${records.length} cadets on record. Tick who goes, or take everyone coming to a roll-call, '
-                  'then make the roll in the unit\'s Excel format.',
+                  widget.forCampDocs
+                      ? 'Tick the cadets going to the camp (or take a roll-call\'s "coming" list), then tap Camp documents '
+                          'at the bottom and upload the blank form the unit sent.'
+                      : '${records.length} cadets on record. Tick who goes, or take everyone coming to a roll-call, '
+                          'then make the roll in the unit\'s Excel format.',
                   style: t.bodySmall,
                 ),
                 const SizedBox(height: Space.md),

@@ -30,8 +30,8 @@ class TestsScreen extends ConsumerWidget {
       Card(
         child: ListTile(
           leading: const Icon(Icons.fact_check_outlined),
-          title: const Text('Review précis questions'),
-          subtitle: const Text('Set the correct answer for questions from the précis. Approved ones join the practice bank.'),
+          title: const Text('Check précis answers'),
+          subtitle: const Text('Answers were set from the précis by AI. Confirm or correct them; unsure ones come first.'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.push(Routes.review),
         ),
@@ -49,7 +49,7 @@ class TestsScreen extends ConsumerWidget {
       const SizedBox(height: Space.lg),
       Row(children: [
         Expanded(
-          child: Text('${bank.length} approved question${bank.length == 1 ? '' : 's'} to build tests from',
+          child: Text('${bank.length} question${bank.length == 1 ? '' : 's'} in the bank to build tests from',
               style: Theme.of(context).textTheme.bodyMedium),
         ),
         FilledButton.icon(
@@ -66,7 +66,7 @@ class TestsScreen extends ConsumerWidget {
           icon: Icons.quiz_outlined,
           title: 'No tests yet',
           message: bank.isEmpty
-              ? 'Approve some précis questions first; tests are built from the approved bank.'
+              ? 'Tests are built from the question bank, which fills once the précis questions are loaded.'
               : "Create a test and it appears in every cadet's Learn tab. Phoenix marks it and shows you the results.",
         )
       else

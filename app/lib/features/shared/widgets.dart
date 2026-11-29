@@ -274,3 +274,93 @@ class ListCard extends StatelessWidget {
     );
   }
 }
+
+/// The NCC flag's three colours as a thin stripe: red, deep blue, light blue.
+class NccStripe extends StatelessWidget {
+  const NccStripe({super.key, this.height = 4, this.width});
+
+  final double height;
+  final double? width;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final stripe = ClipRRect(
+      borderRadius: BorderRadius.circular(height),
+      child: SizedBox(
+        height: height,
+        width: width,
+        child: Row(children: [
+          Expanded(child: Container(color: c.tertiary)),
+          Expanded(child: Container(color: c.primary)),
+          Expanded(child: Container(color: c.secondary)),
+        ]),
+      ),
+    );
+    return width == null ? stripe : Align(alignment: Alignment.centerLeft, child: stripe);
+  }
+}
+
+/// A big, clear button for one job: icon, name, and a short line or count.
+class ActionTile extends StatelessWidget {
+  const ActionTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.caption,
+    this.color,
+    this.badge,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? caption;
+  final VoidCallback onTap;
+
+  /// Accent for the icon; the theme's primary by default.
+  final Color? color;
+
+  /// A count shown on the icon (e.g. queries waiting).
+  final int? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final accent = color ?? c.primary;
+    // Icon above the name, so names get the full width on a phone.
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, Space.md),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Badge(
+                isLabelVisible: (badge ?? 0) > 0,
+                label: Text('${badge ?? ''}'),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(color: accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(Radii.md)),
+                  child: Icon(icon, color: accent, size: 22),
+                ),
+              ),
+              const Spacer(),
+              Icon(Icons.arrow_forward, size: 16, color: c.outline),
+            ]),
+            const SizedBox(height: Space.sm),
+            Text(label, style: t.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+            SizedBox(
+              height: 34,
+              child: Text(caption ?? '', style: t.bodySmall?.copyWith(color: c.onSurfaceVariant), maxLines: 2, overflow: TextOverflow.ellipsis),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

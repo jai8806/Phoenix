@@ -35,8 +35,11 @@ class TodayScreen extends ConsumerWidget {
           Text('$greeting, ${user?.firstName ?? 'Cadet'}', style: t.headlineMedium),
           if (user?.unitName != null)
             Text(user!.unitName!, style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
-          const SizedBox(height: Space.xl),
+          const SizedBox(height: Space.sm),
+          const NccStripe(height: 3, width: 72),
+          const SizedBox(height: Space.lg),
           const _SyncBanner(),
+          if (user?.role.canAdminister ?? false) const _CommandCard(),
           if (toReply.isNotEmpty) ...[
             SectionHeader(toReply.length == 1 ? 'Needs your reply' : 'Needs your reply (${toReply.length})'),
             for (final e in toReply.take(3)) ReplyCard(key: ValueKey('reply-${e.id}'), event: e, compact: true),
@@ -308,6 +311,49 @@ class _TodayPlanCard extends ConsumerWidget {
                   ),
             ]),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Seniors are cadets too: their way back to the Command Center, with what's waiting.
+class _CommandCard extends ConsumerWidget {
+  const _CommandCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authControllerProvider);
+    final live = ref.watch(isLiveProvider);
+    final now = ref.watch(clockProvider)();
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final waiting = live && (user?.canHandleQueries(toAllSeniors: true) ?? false)
+        ? (ref.watch(queryInboxProvider).value ?? const []).where((q) => q.awaitingSenior).length
+        : 0;
+    final rollCalls = ref.watch(upcomingEventsProvider).where((e) => e.needsResponse && e.repliesOpen(now)).length;
+    final drafts = ref.watch(testsProvider).where((x) => x.isDraft).length;
+    final items = [
+      if (waiting > 0) '$waiting quer${waiting == 1 ? 'y' : 'ies'} waiting',
+      if (rollCalls > 0) '$rollCalls roll-call${rollCalls == 1 ? '' : 's'} open',
+      if (drafts > 0) '$drafts mock draft${drafts == 1 ? '' : 's'}',
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.md),
+      child: Card(
+        color: c.primaryContainer,
+        child: ListTile(
+          leading: Badge(
+            isLabelVisible: waiting > 0,
+            label: Text('$waiting'),
+            child: Icon(Icons.shield_outlined, color: c.onPrimaryContainer),
+          ),
+          title: Text('Command Center', style: t.titleSmall?.copyWith(color: c.onPrimaryContainer)),
+          subtitle: Text(items.isEmpty ? 'Parade state, rolls, camp documents, mocks' : items.join(' · '),
+              style: t.bodySmall?.copyWith(color: c.onPrimaryContainer)),
+          trailing: Icon(Icons.chevron_right, color: c.onPrimaryContainer),
+          onTap: () => context.go(Routes.overview),
         ),
       ),
     );

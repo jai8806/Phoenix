@@ -15,7 +15,7 @@ class _Dest {
 }
 
 const _destinations = [
-  _Dest('Overview', Icons.space_dashboard_outlined, Icons.space_dashboard),
+  _Dest('Home', Icons.space_dashboard_outlined, Icons.space_dashboard),
   _Dest('Cadets', Icons.groups_outlined, Icons.groups),
   _Dest('Tests', Icons.quiz_outlined, Icons.quiz),
   _Dest('Calendar', Icons.calendar_month_outlined, Icons.calendar_month),
@@ -23,7 +23,8 @@ const _destinations = [
   _Dest('Knowledge base', Icons.library_books_outlined, Icons.library_books),
 ];
 
-/// Command Center layout: side rail on wide screens, drawer on phones.
+/// Command Center layout: side rail on wide screens; a bottom bar on phones,
+/// like the cadet app, so nothing hides behind a menu.
 class CommandShell extends ConsumerWidget {
   const CommandShell({super.key, required this.shell});
 
@@ -35,20 +36,23 @@ class CommandShell extends ConsumerWidget {
     final wide = MediaQuery.sizeOf(context).width >= wideLayoutBreakpoint;
     void go(int i) => shell.goBranch(i, initialLocation: i == shell.currentIndex);
 
-    final title = Text(_destinations[shell.currentIndex].label);
+    final title = Text(shell.currentIndex == 0 ? 'Command Center' : _destinations[shell.currentIndex].label);
     final actions = [
       if (user?.role == AppRole.seniorCadet)
-        IconButton(
-          tooltip: 'Switch to cadet view',
-          icon: const Icon(Icons.swap_horiz),
+        TextButton.icon(
           onPressed: () => context.go(Routes.today),
+          icon: const Icon(Icons.person_outline, size: 18),
+          label: const Text('Cadet view'),
         ),
-      IconButton(
-        tooltip: 'Sign out',
-        icon: const Icon(Icons.logout),
-        onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+      PopupMenuButton<String>(
+        tooltip: 'More',
+        onSelected: (v) => v == 'out' ? ref.read(authControllerProvider.notifier).signOut() : context.go(Routes.knowledge),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'kb', child: ListTile(leading: Icon(Icons.library_books_outlined), title: Text('Knowledge base'))),
+          PopupMenuItem(value: 'out', child: ListTile(leading: Icon(Icons.logout), title: Text('Sign out'))),
+        ],
       ),
-      const SizedBox(width: Space.sm),
+      const SizedBox(width: Space.xs),
     ];
 
     if (wide) {
@@ -73,21 +77,24 @@ class CommandShell extends ConsumerWidget {
       );
     }
 
+    // Phones: Home, Cadets, Calendar, Tests, Notices (Knowledge base is in ⋮ and on Home).
+    const bar = [0, 1, 3, 2, 4];
+    final selected = bar.indexOf(shell.currentIndex);
     return Scaffold(
       appBar: AppBar(title: title, actions: actions),
-      drawer: NavigationDrawer(
-        selectedIndex: shell.currentIndex,
-        onDestinationSelected: (i) {
-          Navigator.of(context).pop();
-          go(i);
-        },
-        children: [
-          const Padding(padding: EdgeInsets.fromLTRB(28, Space.xl, Space.lg, Space.lg), child: _RailHeader()),
-          for (final d in _destinations)
-            NavigationDrawerDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selectedIcon), label: Text(d.label)),
+      body: shell,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: selected < 0 ? 0 : selected,
+        onDestinationSelected: (i) => go(bar[i]),
+        destinations: [
+          for (final i in bar)
+            NavigationDestination(
+              icon: Icon(_destinations[i].icon),
+              selectedIcon: Icon(_destinations[i].selectedIcon),
+              label: i == 4 ? 'Notices' : _destinations[i].label,
+            ),
         ],
       ),
-      body: shell,
     );
   }
 }

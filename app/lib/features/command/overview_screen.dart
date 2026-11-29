@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/router/app_router.dart';
@@ -9,6 +10,9 @@ import '../../data/models/user.dart';
 import '../../data/models/queries.dart';
 import '../../data/providers.dart';
 import '../shared/widgets.dart';
+import 'parade_state_screen.dart';
+import 'nominal_roll_screen.dart';
+import '../../data/models/comms.dart';
 
 class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key});
@@ -18,25 +22,215 @@ class OverviewScreen extends ConsumerWidget {
     final user = ref.watch(authControllerProvider);
     final live = ref.watch(isLiveProvider);
     final upcoming = ref.watch(upcomingEventsProvider).take(4).toList();
-    final t = Theme.of(context).textTheme;
-    final c = Theme.of(context).colorScheme;
 
     return PageBody(children: [
-      Row(children: [
-        Expanded(child: Text('Welcome, ${user?.displayName ?? ''}', style: t.headlineSmall)),
-        if (!live) const DemoBadge(text: 'Sample unit'),
-      ]),
-      if (user?.unitName != null) Text(user!.unitName!, style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
-      const SizedBox(height: Space.xl),
-      if (live) const _LiveSummary() else const _SampleSummary(),
-      if (live && (user?.canHandleQueries(toAllSeniors: true) ?? false)) const _QueriesCard(),
+      const _CommandHeader(),
+      if (!live) ...[
+        const SizedBox(height: Space.sm),
+        const Align(alignment: Alignment.centerLeft, child: DemoBadge(text: 'Sample unit')),
+      ],
+      const _QuickActions(),
       if (user?.role.isAno ?? false) const _CommandTeamCard(),
-      const SectionHeader('Coming up'),
+      const SectionHeader('Unit at a glance'),
+      if (live) const _LiveSummary() else const _SampleSummary(),
+      SectionHeader('Coming up', action: 'Calendar', onAction: () => context.go(Routes.commandCalendar)),
       if (upcoming.isEmpty)
         const EmptyState(icon: Icons.event_available, title: 'Nothing scheduled',
             message: 'Add parades, camps and exams from the Calendar.')
       else
         ListCard(children: [for (final e in upcoming) EventTile(e)]),
+    ]);
+  }
+}
+
+/// Who is on duty, with the NCC colours.
+class _CommandHeader extends ConsumerWidget {
+  const _CommandHeader();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authControllerProvider);
+    final now = ref.watch(clockProvider)();
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final hour = now.hour;
+    final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, Space.md),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(Radii.lg),
+        gradient: LinearGradient(colors: [c.primary, Color.lerp(c.primary, c.secondary, 0.45)!], begin: Alignment.topLeft, end: Alignment.bottomRight),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(DateFormat('EEEE, d MMMM').format(now).toUpperCase(),
+                style: t.labelMedium?.copyWith(color: c.onPrimary.withValues(alpha: 0.8), letterSpacing: 1.1)),
+          ),
+          if (user != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
+              decoration: BoxDecoration(color: c.onPrimary.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(Radii.sm)),
+              child: Text(user.position, style: t.labelMedium?.copyWith(color: c.onPrimary, fontWeight: FontWeight.w700)),
+            ),
+        ]),
+        const SizedBox(height: Space.xs),
+        Text('$greet, ${user?.firstName ?? ''}', style: t.headlineSmall?.copyWith(color: c.onPrimary)),
+        if (user?.unitName != null)
+          Text(user!.unitName!, style: t.bodySmall?.copyWith(color: c.onPrimary.withValues(alpha: 0.85))),
+      ]),
+    );
+  }
+}
+
+/// The jobs seniors do every week, one tap each, grouped so nothing is hidden.
+class _QuickActions extends ConsumerWidget {
+  const _QuickActions();
+
+  Future<void> _paradeState(BuildContext context, WidgetRef ref) async {
+    final now = ref.read(clockProvider)();
+    final today = DateTime(now.year, now.month, now.day);
+    bool nearToday(CalendarEvent e) =>
+        e.kind == EventKind.parade && !e.startsAt.isBefore(today.subtract(const Duration(days: 1))) && e.startsAt.isBefore(today.add(const Duration(days: 2)));
+    var parades = ref.read(eventsProvider).where(nearToday).toList()
+      ..sort((a, b) => a.startsAt.difference(now).abs().compareTo(b.startsAt.difference(now).abs()));
+    var event = parades.firstOrNull;
+    if (event == null) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text("Start today's parade state?"),
+          content: const Text('There is no parade on the calendar today. Phoenix will add "Parade" for today (0700-1200) and open attendance.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Start')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      final starts = DateTime(today.year, today.month, today.day, 7);
+      try {
+        await ref.read(eventsProvider.notifier).add(CalendarEvent(
+              id: 'e${DateTime.now().microsecondsSinceEpoch}',
+              title: 'Parade',
+              kind: EventKind.parade,
+              startsAt: starts,
+              endsAt: DateTime(today.year, today.month, today.day, 12),
+            ));
+      } catch (e) {
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        return;
+      }
+      parades = ref.read(eventsProvider).where((e) => e.kind == EventKind.parade && e.startsAt == starts).toList();
+      event = parades.firstOrNull;
+      if (event == null) return;
+    }
+    if (!context.mounted) return;
+    final e = event;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ParadeStateScreen(event: e)));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authControllerProvider);
+    final live = ref.watch(isLiveProvider);
+    final c = Theme.of(context).colorScheme;
+    final command = user?.isCommand ?? false;
+    final handlesQueries = live && (user?.canHandleQueries(toAllSeniors: true) ?? false);
+    final waiting = handlesQueries ? (ref.watch(queryInboxProvider).value ?? const <AnonQuery>[]).where((q) => q.awaitingSenior).length : 0;
+    final now = ref.watch(clockProvider)();
+    final rollCalls = ref.watch(upcomingEventsProvider).where((e) => e.needsResponse && e.repliesOpen(now)).length;
+    final drafts = ref.watch(testsProvider).where((t) => t.isDraft).length;
+    void push(Widget w) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => w));
+
+    Widget group(String title, List<Widget> tiles) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SectionHeader(title),
+          TileGrid(minTileWidth: 165, children: tiles),
+        ]);
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      group('Today', [
+        ActionTile(
+          icon: Icons.fact_check_outlined,
+          label: 'Parade state',
+          caption: 'Take attendance, send to ANO',
+          color: c.primary,
+          onTap: () => _paradeState(context, ref),
+        ),
+        ActionTile(
+          icon: Icons.how_to_reg_outlined,
+          label: 'Roll-calls',
+          caption: rollCalls == 0 ? 'Ask cadets to confirm an event' : '$rollCalls open for replies',
+          color: c.primary,
+          onTap: () => context.go(Routes.commandCalendar),
+        ),
+      ]),
+      if (command)
+        group('Paperwork', [
+          ActionTile(
+            icon: Icons.table_view_outlined,
+            label: 'Nominal roll',
+            caption: "In the unit's Excel format",
+            color: const Color(0xFF2E7D32),
+            onTap: () => push(const NominalRollScreen()),
+          ),
+          ActionTile(
+            icon: Icons.description_outlined,
+            label: 'Camp documents',
+            caption: 'Fill the AJI / camp form',
+            color: const Color(0xFF2E7D32),
+            onTap: () => push(const NominalRollScreen(forCampDocs: true)),
+          ),
+        ]),
+      group('Training', [
+        ActionTile(
+          icon: Icons.assignment_outlined,
+          label: 'Mock exams',
+          caption: drafts > 0 ? '$drafts draft${drafts == 1 ? '' : 's'} to check' : 'B / C Cert pattern, OMR',
+          color: c.tertiary,
+          badge: drafts,
+          onTap: () => context.go(Routes.tests),
+        ),
+        ActionTile(
+          icon: Icons.rule_outlined,
+          label: 'Check answers',
+          caption: 'Confirm AI-set précis answers',
+          color: c.tertiary,
+          onTap: () => context.push(Routes.review),
+        ),
+        ActionTile(
+          icon: Icons.insights_outlined,
+          label: 'Performance',
+          caption: 'Who is at risk, weak subjects',
+          color: c.tertiary,
+          onTap: () => context.push(Routes.unitPerformance),
+        ),
+        ActionTile(
+          icon: Icons.library_books_outlined,
+          label: 'Knowledge base',
+          caption: 'Précis books loaded',
+          color: c.tertiary,
+          onTap: () => context.go(Routes.knowledge),
+        ),
+      ]),
+      group('Cadets', [
+        if (handlesQueries)
+          ActionTile(
+            icon: Icons.forum_outlined,
+            label: 'Anonymous queries',
+            caption: waiting == 0 ? 'Nothing waiting' : '$waiting waiting for a reply',
+            color: c.secondary,
+            badge: waiting,
+            onTap: () => context.push(Routes.queryInbox),
+          ),
+        ActionTile(
+          icon: Icons.campaign_outlined,
+          label: 'Post a notice',
+          caption: 'Announcement to the unit',
+          color: c.secondary,
+          onTap: () => context.go(Routes.commandAnnouncements),
+        ),
+      ]),
     ]);
   }
 }
@@ -74,8 +268,8 @@ class _LiveSummary extends ConsumerWidget {
         Card(
           child: ListTile(
             leading: Icon(Icons.fact_check_outlined, color: context.status.warning),
-            title: const Text('Approve questions to start testing'),
-            subtitle: const Text('Practice, mocks and hosted tests all draw from approved questions.'),
+            title: const Text('No practice questions yet'),
+            subtitle: const Text('They appear once the précis questions are loaded for your unit (setup files 24-38 and 45).'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(Routes.review),
           ),
@@ -140,36 +334,6 @@ class _SampleSummary extends ConsumerWidget {
             ),
         ]),
     ]);
-  }
-}
-
-
-/// CSUO / SUO (and JUO / CSM / CQMS): anonymous queries waiting for them.
-class _QueriesCard extends ConsumerWidget {
-  const _QueriesCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(queryInboxProvider).value ?? const <AnonQuery>[];
-    final waiting = list.where((q) => q.awaitingSenior).length;
-    return Padding(
-      padding: const EdgeInsets.only(top: Space.md),
-      child: Card(
-        child: ListTile(
-          leading: Badge(
-            isLabelVisible: waiting > 0,
-            label: Text('$waiting'),
-            child: const Icon(Icons.forum_outlined),
-          ),
-          title: const Text('Anonymous queries'),
-          subtitle: Text(waiting == 0
-              ? 'Nothing waiting. Cadets ask here without their names; the ANO does not see them.'
-              : '$waiting waiting for a reply'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push(Routes.queryInbox),
-        ),
-      ),
-    );
   }
 }
 
