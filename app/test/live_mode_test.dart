@@ -1196,17 +1196,35 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('ALC V'));
     await tester.pumpAndSettle();
-    expect(find.text('Make nominal roll (1)'), findsOneWidget);
+    expect(find.text('Nominal roll (1)'), findsOneWidget);
     expect(find.text('1 coming to "ALC V" ticked.'), findsOneWidget);
     expect(tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'MEERA NAIR')).value, isTrue);
 
     await tester.tap(find.text('Tick all shown'));
     await tester.pump();
-    await tester.tap(find.text('Make nominal roll (3)'));
+    await tester.tap(find.text('Nominal roll (3)'));
     await tester.pumpAndSettle();
     expect(find.text('NOMINAL ROLL OF ALC V'), findsOneWidget);
     expect(find.text('3 cadets · SD 2 · SW 1'), findsOneWidget);
     expect(find.textContaining('AADHAR NUMBER: TEST CADET SD, THIRD CADET'), findsOneWidget); // missing details flagged
+  });
+
+  testWidgets('camp documents: ticked cadets, upload a blank document', (tester) async {
+    final repo = FakeUnitRepo()
+      ..records.add(CadetRecord(id: 'c1', data: const {'regt_no': 'KA2025SDIA9991441', 'name': 'TEST CADET', 'wing': 'SD', 'enrol_year': 2025}));
+    final (c, _) = await pumpLive(tester, csuoUser, repo: repo, size: const Size(1280, 1200));
+    c.read(routerProvider).go(Routes.cadets);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nominal roll generator'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tick all shown'));
+    await tester.pump();
+    await tester.tap(find.text('Camp documents'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose the blank document (.docx)'), findsOneWidget);
+    expect(find.text('This camp (optional)'), findsOneWidget);
+    // Nothing to fill until a document is chosen
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Fill and share')).onPressed, isNull);
   });
 
   testWidgets('a cadet who left NCC is removed from the records', (tester) async {

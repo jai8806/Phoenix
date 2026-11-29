@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -14,6 +15,7 @@ import '../../data/models/comms.dart';
 import '../../data/models/user.dart';
 import '../../data/providers.dart';
 import '../../data/unit_repository.dart';
+import '../../domain/doc_filler.dart';
 import '../../domain/nominal_roll.dart';
 import '../shared/event_screen.dart';
 import '../shared/widgets.dart';
@@ -251,14 +253,33 @@ class _NominalRollScreenState extends ConsumerState<NominalRollScreen> {
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.md),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: chosen.isEmpty ? null : () => _generate(chosen),
-                    icon: const Icon(Icons.table_view),
-                    label: Text(chosen.isEmpty ? 'Tick cadets to make a roll' : 'Make nominal roll (${chosen.length})'),
-                  ),
-                ),
+                child: chosen.isEmpty
+                    ? const SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(onPressed: null, child: Text('Tick cadets to make a roll or camp documents')),
+                      )
+                    : Row(children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () => _generate(chosen),
+                            icon: const Icon(Icons.table_view),
+                            label: Text('Nominal roll (${chosen.length})'),
+                          ),
+                        ),
+                        const SizedBox(width: Space.sm),
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: () => showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              showDragHandle: true,
+                              builder: (_) => CampDocsSheet(cadets: chosen),
+                            ),
+                            icon: const Icon(Icons.description_outlined),
+                            label: const Text('Camp documents'),
+                          ),
+                        ),
+                      ]),
               ),
             ),
           ]);
@@ -587,6 +608,207 @@ class NominalRollCard extends ConsumerWidget {
         subtitle: const Text('Pick cadets or a roll-call, get the roll in the unit\'s Excel format'),
         trailing: Icon(Icons.chevron_right, color: context.status.success),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NominalRollScreen())),
+      ),
+    );
+  }
+}
+
+
+/// Fill the blank camp documents the unit sent (camp form, AJI appendices)
+/// for the ticked cadets. Everything happens on the phone.
+class CampDocsSheet extends ConsumerStatefulWidget {
+  const CampDocsSheet({super.key, required this.cadets});
+
+  final List<CadetRecord> cadets;
+
+  @override
+  ConsumerState<CampDocsSheet> createState() => _CampDocsSheetState();
+}
+
+class _CampDocsSheetState extends ConsumerState<CampDocsSheet> {
+  String? _fileName;
+  Uint8List? _bytes;
+  String? _error;
+  bool _busy = false;
+  DocFillResult? _result;
+  final _campName = TextEditingController();
+  final _place = TextEditingController();
+  final _dates = TextEditingController();
+  final _validity = TextEditingController();
+  late final _unit = TextEditingController(text: _pref('doc_unit') ?? '6 KARNATAKA BATTALION NCC');
+  late final _group = TextEditingController(text: _pref('doc_group') ?? "NCC GROUP HQ 'A' BENGALURU");
+  late final _dte = TextEditingController(text: _pref('doc_dte') ?? 'KARNATAKA AND GOA DTE');
+  late final _institution = TextEditingController(text: _pref('doc_institution') ?? 'RV COLLEGE OF ENGINEERING');
+  late final _contact = TextEditingController(text: _pref('doc_contact') ?? '');
+  late final _instType = TextEditingController(text: _pref('doc_inst_type') ?? '');
+
+  String? _pref(String k) => ref.read(sharedPreferencesProvider)?.getString(k);
+
+  @override
+  void dispose() {
+    for (final c in [_campName, _place, _dates, _validity, _unit, _group, _dte, _institution, _contact, _instType]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    setState(() => _error = null);
+    final picked = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['docx', 'doc']);
+    final f = picked.firstOrNull;
+    if (f == null) return;
+    if (f.name.toLowerCase().endsWith('.doc')) {
+      return setState(() => _error = 'That is an old Word file (.doc). Open it in Word or Google Docs and save / download it as .docx, then pick that.');
+    }
+    Uint8List? bytes;
+    try {
+      bytes = await f.xFile.readAsBytes();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _fileName = f.name;
+      _bytes = bytes;
+      _result = null;
+      if (bytes == null) _error = "Couldn't read that file. Try saving it to the phone first.";
+    });
+  }
+
+  Future<void> _fill() async {
+    final bytes = _bytes;
+    if (bytes == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final prefs = ref.read(sharedPreferencesProvider);
+      for (final (k, c) in [('doc_unit', _unit), ('doc_group', _group), ('doc_dte', _dte), ('doc_institution', _institution),
+        ('doc_contact', _contact), ('doc_inst_type', _instType)]) {
+        await prefs?.setString(k, c.text.trim());
+      }
+      final result = fillDocument(
+        bytes,
+        widget.cadets,
+        DocFillSettings(
+          unit: _unit.text.trim(),
+          group: _group.text.trim(),
+          dte: _dte.text.trim(),
+          institution: _institution.text.trim(),
+          contact: _contact.text.trim(),
+          institutionType: _instType.text.trim(),
+          validity: _validity.text.trim(),
+          place: _place.text.trim(),
+          dates: _dates.text.trim(),
+          campName: _campName.text.trim(),
+        ),
+      );
+      setState(() => _result = result);
+      final base = (_fileName ?? 'Camp documents').replaceFirst(RegExp(r'\.docx$', caseSensitive: false), '');
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$base - filled.docx');
+      await file.writeAsBytes(result.bytes, flush: true);
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')],
+        subject: '$base - filled',
+      ));
+    } catch (e) {
+      setState(() => _error = e is DocFillFailure ? e.message : "Couldn't fill it: $e");
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final r = _result;
+    Widget field(TextEditingController ctl, String label, {String? hint}) => Padding(
+          padding: const EdgeInsets.only(bottom: Space.sm),
+          child: TextField(controller: ctl, decoration: InputDecoration(labelText: label, hintText: hint, isDense: true)),
+        );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Camp documents', style: t.titleLarge),
+          Text('${widget.cadets.length} cadet${widget.cadets.length == 1 ? '' : 's'} · '
+              'upload the blank Word file the unit sent (camp form, AJI with its appendices).', style: t.bodySmall),
+          const SizedBox(height: Space.md),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _pick,
+            icon: const Icon(Icons.upload_file),
+            label: Text(_fileName ?? 'Choose the blank document (.docx)'),
+          ),
+          const SizedBox(height: Space.md),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('This camp (optional)'),
+            subtitle: const Text('Filled where the form has blanks for them'),
+            children: [
+              field(_campName, 'Camp / competition name', hint: 'e.g. SARDAR PATEL NARMADA TREK'),
+              field(_place, 'Place ("being held at")', hint: 'e.g. GNLA, RAJPIPLA'),
+              field(_dates, 'Dates ("wef")', hint: 'e.g. 25 Nov to 02 Dec 2026'),
+              field(_validity, 'Identity card valid from', hint: 'e.g. 14 DEC TO 25 DEC 2026'),
+            ],
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Unit details'),
+            subtitle: Text('${_unit.text} · ${_institution.text}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            children: [
+              field(_unit, 'Unit'),
+              field(_group, 'Group HQ'),
+              field(_dte, 'Directorate'),
+              field(_institution, 'Institution'),
+              field(_contact, 'Principal / ANO contact number'),
+              field(_instType, 'State Govt / Govt Aided / Self Financing / FSFS'),
+            ],
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: Space.sm),
+            Text(_error!, style: t.bodySmall?.copyWith(color: c.error)),
+          ],
+          if (r != null) ...[
+            const SizedBox(height: Space.sm),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(Space.sm),
+              decoration: BoxDecoration(color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(Radii.sm)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  [
+                    if (r.cadetPages > 0) '${r.cadetPages} page${r.cadetPages == 1 ? '' : 's'} filled for each cadet',
+                    if (r.listTables > 0) '${r.listTables} nominal-roll table${r.listTables == 1 ? '' : 's'} filled',
+                    if (r.cadetPages == 0 && r.listTables == 0) 'No cadet blanks recognised: unit details only',
+                  ].join(' · '),
+                  style: t.labelLarge,
+                ),
+                const SizedBox(height: 2),
+                Text('Filled: ${r.filled.join(', ')}', style: t.bodySmall),
+                if (r.missing.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('Left blank (not in the records yet):', style: t.labelMedium?.copyWith(color: context.status.warning)),
+                  for (final e in r.missing.entries)
+                    Text('${e.key}: ${e.value.length > 3 ? '${e.value.take(3).join(', ')} +${e.value.length - 3}' : e.value.join(', ')}',
+                        style: t.bodySmall),
+                ],
+                const SizedBox(height: 4),
+                Text('Signatures, dates and witnesses are left for signing. Check the file in Word before printing.',
+                    style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+              ]),
+            ),
+          ],
+          const SizedBox(height: Space.lg),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _bytes == null || _busy ? null : _fill,
+              icon: const Icon(Icons.auto_fix_high),
+              label: Text(_busy ? 'Filling…' : (r == null ? 'Fill and share' : 'Fill again and share')),
+            ),
+          ),
+        ]),
       ),
     );
   }
