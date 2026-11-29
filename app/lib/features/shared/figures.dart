@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,9 +38,10 @@ class _FigureStripState extends ConsumerState<FigureStrip> {
   @override
   Widget build(BuildContext context) {
     final urls = ref.watch(figureUrlsProvider);
-    // Only pictures that are actually on the unit's storage: no empty boxes
-    // while the ANO hasn't uploaded them.
-    final shown = [for (final f in widget.figures) if (urls[f.path] != null) f];
+    final saved = ref.watch(savedFiguresProvider);
+    // Pictures saved on the phone, or available to download: no empty boxes
+    // for ones that aren't uploaded (or while offline and not saved yet).
+    final shown = [for (final f in widget.figures) if (saved.contains(f.path) || urls[f.path] != null) f];
     if (shown.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       height: widget.height,
@@ -58,7 +61,7 @@ class _FigureStripState extends ConsumerState<FigureStrip> {
               )),
               child: AspectRatio(
                 aspectRatio: f.aspect.clamp(0.6, 2.2),
-                child: _FigureImage(url: urls[f.path]),
+                child: _FigureImage(path: f.path, url: urls[f.path], saved: saved.contains(f.path)),
               ),
             ),
           );
@@ -68,29 +71,43 @@ class _FigureStripState extends ConsumerState<FigureStrip> {
   }
 }
 
-class _FigureImage extends StatelessWidget {
-  const _FigureImage({required this.url, this.fit = BoxFit.cover});
+/// A précis picture: from the phone when saved, otherwise downloaded.
+class _FigureImage extends ConsumerWidget {
+  const _FigureImage({required this.path, required this.url, required this.saved, this.fit = BoxFit.cover});
 
+  final String path;
   final String? url;
+  final bool saved;
   final BoxFit fit;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = Theme.of(context).colorScheme;
     Widget placeholder(IconData icon) => Container(
           color: c.surfaceContainerHighest,
           alignment: Alignment.center,
           child: Icon(icon, color: c.onSurfaceVariant),
         );
+    Widget network() => url == null
+        ? placeholder(Icons.image_outlined)
+        : Image.network(
+            url!,
+            fit: fit,
+            loadingBuilder: (_, child, progress) => progress == null ? child : placeholder(Icons.hourglass_empty),
+            errorBuilder: (_, _, _) => placeholder(Icons.broken_image_outlined),
+          );
     return ClipRRect(
       borderRadius: BorderRadius.circular(Radii.md),
-      child: url == null
-          ? placeholder(Icons.image_outlined)
-          : Image.network(
-              url!,
-              fit: fit,
-              loadingBuilder: (_, child, progress) => progress == null ? child : placeholder(Icons.hourglass_empty),
-              errorBuilder: (_, _, _) => placeholder(Icons.broken_image_outlined),
+      child: !saved
+          ? network()
+          : FutureBuilder<Uint8List?>(
+              future: ref.read(figureFileStoreProvider).read(path),
+              builder: (_, snap) {
+                if (snap.connectionState != ConnectionState.done) return placeholder(Icons.hourglass_empty);
+                final bytes = snap.data;
+                if (bytes == null) return network();
+                return Image.memory(bytes, fit: fit, gaplessPlayback: true, errorBuilder: (_, _, _) => network());
+              },
             ),
     );
   }
@@ -142,7 +159,14 @@ class _FigureViewerState extends ConsumerState<FigureViewer> {
         onPageChanged: (i) => setState(() => _index = i),
         itemBuilder: (_, i) => InteractiveViewer(
           maxScale: 5,
-          child: Center(child: _FigureImage(url: urls[widget.figures[i].path], fit: BoxFit.contain)),
+          child: Center(
+            child: _FigureImage(
+              path: widget.figures[i].path,
+              url: urls[widget.figures[i].path],
+              saved: ref.watch(savedFiguresProvider).contains(widget.figures[i].path),
+              fit: BoxFit.contain,
+            ),
+          ),
         ),
       ),
     );

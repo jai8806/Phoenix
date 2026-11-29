@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -88,4 +89,93 @@ class MemoryPrecisPackStore implements PrecisPackStore {
     saved = null;
     savedFigures = const [];
   }
+}
+
+/// Précis pictures saved on the phone the first time a chapter shows them,
+/// so they work offline afterwards. Keyed by their storage path.
+abstract interface class FigureFileStore {
+  Future<Set<String>> list();
+  Future<Uint8List?> read(String path);
+  Future<void> write(String path, Uint8List bytes);
+  Future<void> clear();
+}
+
+class DiskFigureFileStore implements FigureFileStore {
+  Future<Directory> _dir() async {
+    final d = Directory('${(await getApplicationSupportDirectory()).path}/precis_figures');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  static String _name(String path) => base64Url.encode(utf8.encode(path));
+  static String? _path(String name) {
+    try {
+      return utf8.decode(base64Url.decode(name));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<Set<String>> list() async {
+    try {
+      final d = await _dir();
+      return {
+        await for (final e in d.list())
+          if (e is File) ?_path(e.uri.pathSegments.last),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  // Recently shown pictures, so scrolling doesn't re-read the disk.
+  final _recent = <String, Future<Uint8List?>>{};
+
+  @override
+  Future<Uint8List?> read(String path) {
+    final hit = _recent.remove(path);
+    if (hit != null) return _recent[path] = hit; // move to the end
+    if (_recent.length >= 40) _recent.remove(_recent.keys.first);
+    return _recent[path] = _readFile(path);
+  }
+
+  Future<Uint8List?> _readFile(String path) async {
+    try {
+      final f = File('${(await _dir()).path}/${_name(path)}');
+      return await f.exists() ? await f.readAsBytes() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> write(String path, Uint8List bytes) async {
+    final d = await _dir();
+    final tmp = File('${d.path}/${_name(path)}.part');
+    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.rename('${d.path}/${_name(path)}'); // never leave half a picture
+  }
+
+  @override
+  Future<void> clear() async {
+    _recent.clear();
+    try {
+      final d = await _dir();
+      if (await d.exists()) await d.delete(recursive: true);
+    } catch (_) {}
+  }
+}
+
+class MemoryFigureFileStore implements FigureFileStore {
+  final files = <String, Uint8List>{};
+
+  @override
+  Future<Set<String>> list() async => files.keys.toSet();
+  @override
+  Future<Uint8List?> read(String path) async => files[path];
+  @override
+  Future<void> write(String path, Uint8List bytes) async => files[path] = bytes;
+  @override
+  Future<void> clear() async => files.clear();
 }

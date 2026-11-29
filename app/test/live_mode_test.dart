@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -364,7 +365,8 @@ const ano = AppUser(id: 'u2', fullName: 'Kavitha Iyer', role: AppRole.ano, rank:
     unitName: 'Test Unit', unitId: 'unit-1');
 
 Future<(ProviderContainer, FakeUnitRepo)> pumpLive(WidgetTester tester, AppUser user,
-    {FakeUnitRepo? repo, Size size = const Size(420, 900), PrecisPackStore? store}) async {
+    {FakeUnitRepo? repo, Size size = const Size(420, 900), PrecisPackStore? store,
+    FigureFileStore? figureStore, Future<Uint8List?> Function(String url)? downloader}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -375,6 +377,8 @@ Future<(ProviderContainer, FakeUnitRepo)> pumpLive(WidgetTester tester, AppUser 
     unitRepositoryFactoryProvider.overrideWithValue((_) => fake),
     clockProvider.overrideWithValue(() => now),
     precisPackStoreProvider.overrideWithValue(store ?? MemoryPrecisPackStore()),
+    figureFileStoreProvider.overrideWithValue(figureStore ?? MemoryFigureFileStore()),
+    figureDownloaderProvider.overrideWithValue(downloader ?? (_) async => null),
   ]);
   addTearDown(c.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const PhoenixApp()));
@@ -1040,6 +1044,44 @@ void main() {
     await tester.tap(find.text('The three norths'));
     await tester.pumpAndSettle();
     expect(find.text('Pinch to zoom.'), findsOneWidget);
+  });
+
+  testWidgets('précis pictures are saved the first time and show offline afterwards', (tester) async {
+    final figureStore = MemoryFigureFileStore();
+    final store = MemoryPrecisPackStore();
+    final downloaded = <String>[];
+    final png = Uint8List.fromList(base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+    final repo = FakeUnitRepo();
+    var (c, _) = await pumpLive(tester, cadet, repo: repo, store: store, figureStore: figureStore,
+        downloader: (url) async {
+      downloaded.add(url);
+      return png;
+    });
+    await tester.tap(find.text('Ustaad'));
+    await tester.pumpAndSettle();
+    await ask(tester, 'what is magnetic north');
+    await tester.pumpAndSettle();
+    expect(figureStore.files.keys, contains('demo/f2.webp'));
+    expect(c.read(savedFiguresProvider), contains('demo/f2.webp'));
+    expect(downloaded.single, 'https://figures.invalid/demo/f2.webp');
+
+    // Next launch, offline: no links, no downloads, the picture still shows
+    await tester.pumpWidget(const SizedBox());
+    repo.offline = true;
+    repo.urlRequests.clear();
+    (c, _) = await pumpLive(tester, cadet, repo: repo, store: store, figureStore: figureStore);
+    await tester.tap(find.text('Ustaad'));
+    await tester.pumpAndSettle();
+    await ask(tester, 'what is magnetic north');
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Figure from MR III, page 185'), findsOneWidget);
+    expect(repo.urlRequests, isNot(contains('demo/f2.webp'))); // not asked for again
+
+    // Signing out removes them from the phone
+    await c.read(authControllerProvider.notifier).signOut();
+    await tester.pumpAndSettle();
+    expect(figureStore.files, isEmpty);
   });
 
   group('row mapping', () {

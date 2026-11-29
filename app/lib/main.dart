@@ -34,6 +34,7 @@ Future<void> main() async {
       initialUserProvider.overrideWithValue(initialUser),
       unitRepositoryFactoryProvider.overrideWithValue(unitRepository),
       if (Env.hasBackend) precisPackStoreProvider.overrideWithValue(FilePrecisPackStore()),
+      if (Env.hasBackend) figureFileStoreProvider.overrideWithValue(DiskFigureFileStore()),
     ],
     child: const PhoenixApp(),
   ));

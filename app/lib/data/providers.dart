@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -78,6 +80,10 @@ class AuthController extends Notifier<AppUser?> {
       // The précis saved for offline use belongs to the signed-in member only.
       try {
         await ref.read(precisPackStoreProvider).clear();
+      } catch (_) {}
+      // And the précis pictures saved on the phone.
+      try {
+        await ref.read(savedFiguresProvider.notifier).clear();
       } catch (_) {}
       // So does the list of anonymous query tickets: someone else signing in
       // on this phone must not be able to read them.
@@ -662,10 +668,60 @@ class PlanProgressController extends Notifier<Set<String>> {
 }
 
 /// Signed links to figure files, fetched in batches and kept for the session.
+/// Where précis pictures are saved on the phone (on disk in the app).
+final figureFileStoreProvider = Provider<FigureFileStore>((ref) => MemoryFigureFileStore());
+
+/// Downloads one picture; null if it fails. Replaced in tests.
+final figureDownloaderProvider = Provider<Future<Uint8List?> Function(String url)>((ref) => _download);
+
+Future<Uint8List?> _download(String url) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+  try {
+    final res = await (await client.getUrl(Uri.parse(url))).close();
+    if (res.statusCode != 200) return null;
+    final b = BytesBuilder(copy: false);
+    await for (final chunk in res) {
+      b.add(chunk);
+    }
+    return b.takeBytes();
+  } catch (_) {
+    return null;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// Paths of the pictures already saved on this phone.
+final savedFiguresProvider = NotifierProvider<SavedFiguresController, Set<String>>(SavedFiguresController.new);
+
+class SavedFiguresController extends Notifier<Set<String>> {
+  /// Done once the phone's saved pictures are known.
+  late Future<void> loaded;
+
+  @override
+  Set<String> build() {
+    loaded = ref.read(figureFileStoreProvider).list().then((found) {
+      if (ref.mounted && found.isNotEmpty) state = {...state, ...found};
+    }).catchError((_) {});
+    return const {};
+  }
+
+  void add(String path) => state = {...state, path};
+
+  Future<void> clear() async {
+    state = const {};
+    await ref.read(figureFileStoreProvider).clear();
+  }
+}
+
+/// Short-lived links to pictures not yet on the phone. Each one is then
+/// downloaded and saved, so the chapter works offline next time.
 final figureUrlsProvider = NotifierProvider<FigureUrlsController, Map<String, String>>(FigureUrlsController.new);
 
 class FigureUrlsController extends Notifier<Map<String, String>> {
   final _pending = <String>{};
+  final _queue = <(String, String)>[];
+  int _running = 0;
 
   @override
   Map<String, String> build() {
@@ -675,20 +731,50 @@ class FigureUrlsController extends Notifier<Map<String, String>> {
 
   Future<void> ensure(List<String> paths) async {
     final repo = ref.read(unitRepositoryProvider);
-    final missing = [for (final p in paths) if (!state.containsKey(p) && !_pending.contains(p)) p];
+    ref.read(savedFiguresProvider);
+    await ref.read(savedFiguresProvider.notifier).loaded;
+    if (!ref.mounted) return;
+    final saved = ref.read(savedFiguresProvider);
+    final missing = [
+      for (final p in paths)
+        if (!saved.contains(p) && !state.containsKey(p) && !_pending.contains(p)) p,
+    ];
     if (repo == null || missing.isEmpty) return;
     _pending.addAll(missing);
     try {
       final urls = await repo.figureUrls(missing);
-      if (ref.mounted) state = {...state, ...urls};
+      if (!ref.mounted) return;
+      state = {...state, ...urls};
+      _queue.addAll([for (final e in urls.entries) (e.key, e.value)]);
+      _pump();
     } catch (_) {
-      // Leave them missing; the figure shows a placeholder.
+      // Leave them missing; they show once there is a connection.
     } finally {
       _pending.removeAll(missing);
     }
   }
-}
 
+  // Saves up to four pictures at a time.
+  void _pump() {
+    while (_running < 4 && _queue.isNotEmpty) {
+      final (path, url) = _queue.removeAt(0);
+      _running++;
+      _save(path, url).whenComplete(() {
+        _running--;
+        if (ref.mounted) _pump();
+      });
+    }
+  }
+
+  Future<void> _save(String path, String url) async {
+    final bytes = await ref.read(figureDownloaderProvider)(url);
+    if (bytes == null || bytes.isEmpty || !ref.mounted) return;
+    try {
+      await ref.read(figureFileStoreProvider).write(path, bytes);
+      if (ref.mounted) ref.read(savedFiguresProvider.notifier).add(path);
+    } catch (_) {}
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Anonymous queries
