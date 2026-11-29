@@ -57,7 +57,7 @@ class TodayScreen extends ConsumerWidget {
           SectionHeader('Announcements', action: 'See all', onAction: () => context.push(Routes.announcements)),
           if (announcements.isEmpty)
             const EmptyState(icon: Icons.campaign_outlined, title: 'No announcements yet',
-                message: 'Notices from your ANO and senior cadets will appear here.')
+                message: 'Notices from your CSUO / SUO and senior cadets will appear here.')
           else
             ListCard(children: [for (final a in announcements) AnnouncementTile(a, now: now)]),
           const SizedBox(height: Space.lg),

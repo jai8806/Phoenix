@@ -217,7 +217,7 @@ class _ReasonSheetState extends State<_ReasonSheet> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Reason for absence', style: t.titleLarge),
         const SizedBox(height: Space.xs),
-        Text('Your ANO and senior cadets see this. Take permission before you reply.', style: t.bodySmall),
+        Text('Your CSUO / SUO, senior cadets and the ANO see this. Take permission before you reply.', style: t.bodySmall),
         const SizedBox(height: Space.md),
         Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
           for (final r in _common)
@@ -402,7 +402,7 @@ class _RollCallPanelState extends ConsumerState<_RollCallPanel> {
                   ]),
           },
           const SizedBox(height: Space.sm),
-          Text('Only the ANO and senior cadets see reasons and this list.', style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+          Text('Only senior cadets and the ANO see reasons and this list.', style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
         ]);
       },
     );

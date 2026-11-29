@@ -8,8 +8,8 @@ import '../../data/providers.dart';
 import '../../data/unit_repository.dart';
 import '../shared/widgets.dart';
 
-/// The ANO (or a senior cadet) sets the correct answer for précis questions,
-/// one at a time. Approved questions join the unit's practice bank.
+/// Seniors (or the ANO) check précis questions one at a time: confirm the
+/// answer the AI set, or correct it. Questions are already usable before this.
 class ReviewScreen extends ConsumerStatefulWidget {
   const ReviewScreen({super.key});
 
@@ -46,7 +46,12 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     }
     try {
       final items = await repo.reviewQueue();
-      if (mounted) setState(() => _queue = items);
+      if (mounted) {
+        setState(() {
+          _queue = items;
+          _choice = items.isEmpty ? null : items.first.suggested;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e is UnitDataFailure ? e.message : "Couldn't load the questions.");
     }
@@ -62,7 +67,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
       if (!mounted) return;
       setState(() {
         _queue!.remove(item);
-        _choice = null;
+        _choice = _queue!.isEmpty ? null : _queue!.first.suggested;
         _approved++;
       });
       await ref.read(questionBankProvider.notifier).reload();
@@ -80,7 +85,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
         _queue!
           ..remove(item)
           ..add(item);
-        _choice = null;
+        _choice = _queue!.first.suggested;
       });
 
   @override
@@ -107,8 +112,8 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
           icon: Icons.task_alt,
           title: _approved > 0 ? 'All caught up' : 'Nothing to review',
           message: _approved > 0
-              ? 'You approved $_approved question${_approved == 1 ? '' : 's'}. They are now in your unit\'s practice bank.'
-              : 'Précis questions waiting for an answer will appear here.',
+              ? 'You checked $_approved question${_approved == 1 ? '' : 's'}.'
+              : 'Every précis answer has been checked.',
         ),
       ]);
     } else {
@@ -116,7 +121,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
       body = PageBody(children: [
         Row(children: [
           Expanded(
-            child: Text('${queue.length} to review${_approved > 0 ? ' · $_approved approved' : ''}',
+            child: Text('${queue.length} to check${_approved > 0 ? ' · $_approved done' : ''}',
                 style: t.labelLarge?.copyWith(color: c.onSurfaceVariant)),
           ),
           if (!ref.watch(isLiveProvider)) const DemoBadge(),
@@ -127,7 +132,18 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
         const SizedBox(height: Space.sm),
         Text(item.prompt, style: t.titleLarge),
         const SizedBox(height: Space.md),
-        Text('Pick the correct answer', style: t.labelLarge),
+        if (item.suggested != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: Space.md),
+            padding: const EdgeInsets.all(Space.sm),
+            decoration: BoxDecoration(color: c.secondaryContainer, borderRadius: BorderRadius.circular(Radii.sm)),
+            child: Text(
+              'AI picked ${'ABCDEF'[item.suggested!]} from the précis${item.note == null ? '' : ' (${item.note!.replaceFirst('AI · ', '')})'}. '
+              'Cadets already practise with it; confirm it or pick the right one.',
+              style: t.bodySmall?.copyWith(color: c.onSecondaryContainer),
+            ),
+          ),
+        Text('Correct answer', style: t.labelLarge),
         const SizedBox(height: Space.sm),
         RadioGroup<int>(
           groupValue: _choice,
@@ -147,16 +163,16 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
           Expanded(
             child: FilledButton(
               onPressed: _busy || _choice == null ? null : () => _approve(item),
-              child: const Text('Approve answer'),
+              child: Text(item.suggested != null && _choice == item.suggested ? 'Confirm answer' : 'Save answer'),
             ),
           ),
         ]),
         const SizedBox(height: Space.md),
-        Text('Check the answer against the précis page before approving: cadets will be marked on it.',
+        Text('Check against the précis page. A change replaces the question for your whole unit.',
             style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
       ]);
     }
 
-    return Scaffold(appBar: AppBar(title: const Text('Review précis questions')), body: body);
+    return Scaffold(appBar: AppBar(title: const Text('Check précis answers')), body: body);
   }
 }

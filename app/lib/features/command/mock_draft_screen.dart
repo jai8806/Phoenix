@@ -125,11 +125,35 @@ class _MockDraftScreenState extends ConsumerState<MockDraftScreen> {
     );
     if (edited == null || !mounted) return;
     try {
-      final saved = await ref.read(unitRepositoryProvider)?.addUnitQuestion(edited) ??
-          Question(id: 'local${DateTime.now().microsecondsSinceEpoch}', subject: edited.subject, prompt: edited.prompt,
-              options: edited.options, correctIndex: edited.correctIndex);
+      final repo = ref.read(unitRepositoryProvider);
+      Question saved;
+      if (current != null && current.shared && repo != null) {
+        // A précis question: the unit's corrected copy replaces it everywhere.
+        final id = await repo.approveQuestion(current.id, edited.correctIndex, prompt: edited.prompt, options: edited.options);
+        saved = Question(id: id, subject: current.subject, prompt: edited.prompt, options: edited.options,
+            correctIndex: edited.correctIndex, explanation: current.explanation);
+      } else {
+        saved = await repo?.addUnitQuestion(edited) ??
+            Question(id: 'local${DateTime.now().microsecondsSinceEpoch}', subject: edited.subject, prompt: edited.prompt,
+                options: edited.options, correctIndex: edited.correctIndex);
+      }
       _extra[saved.id] = saved;
       await _apply({..._byNumber!, n: saved.id}, [n], done: 'Q$n saved');
+      ref.read(questionBankProvider.notifier).reload();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  /// The AI's answer is right: keep it, now marked checked.
+  Future<void> _confirm(int n, Question q) async {
+    try {
+      final repo = ref.read(unitRepositoryProvider);
+      final id = repo == null ? q.id : await repo.approveQuestion(q.id, q.correctIndex);
+      _extra[id] = Question(id: id, subject: q.subject, prompt: q.prompt, options: q.options, correctIndex: q.correctIndex,
+          explanation: q.explanation);
+      await _apply({..._byNumber!, n: id}, [n], done: 'Q$n answer confirmed');
+      ref.read(questionBankProvider.notifier).reload();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
@@ -247,6 +271,7 @@ class _MockDraftScreenState extends ConsumerState<MockDraftScreen> {
             onReplace: () => _replace(pattern, number),
             onChoose: () => _choose(pattern, number),
             onEdit: () => _edit(pattern, number, q),
+            onConfirm: q == null || q.checked ? null : () => _confirm(number, q),
             onRemove: byNumber[number] == null ? null : () => _remove(number),
           ));
           n++;
@@ -328,7 +353,7 @@ class _DraftBanner extends StatelessWidget {
             Text('Draft: cadets can\'t see this yet', style: t.titleSmall?.copyWith(color: c.onSecondaryContainer)),
             const SizedBox(height: 2),
             Text(
-              'Check each question and its answer (in green). Tap ⋮ to replace, pick from the bank, correct or remove one. '
+              'Check each question and its answer (in green). Answers marked "AI answer" were set from the précis by AI: tap ⋮ to confirm or correct them, or to replace, pick from the bank or remove a question. '
               'Changes save as you go, so other seniors see them.${canPublish ? '' : ' A CSUO, SUO or the ANO publishes it.'}',
               style: t.bodySmall?.copyWith(color: c.onSecondaryContainer),
             ),
@@ -399,6 +424,7 @@ class _DraftQuestion extends StatelessWidget {
     required this.onReplace,
     required this.onChoose,
     required this.onEdit,
+    this.onConfirm,
     this.onRemove,
   });
 
@@ -409,6 +435,7 @@ class _DraftQuestion extends StatelessWidget {
   final VoidCallback onReplace;
   final VoidCallback onChoose;
   final VoidCallback onEdit;
+  final VoidCallback? onConfirm;
   final VoidCallback? onRemove;
 
   static const letters = ['A', 'B', 'C', 'D'];
@@ -424,9 +451,11 @@ class _DraftQuestion extends StatelessWidget {
         'replace' => onReplace(),
         'choose' => onChoose(),
         'edit' => onEdit(),
+        'confirm' => onConfirm?.call(),
         _ => onRemove?.call(),
       },
       itemBuilder: (_) => [
+        if (onConfirm != null) const PopupMenuItem(value: 'confirm', child: Text('Answer is right: confirm it')),
         PopupMenuItem(value: 'replace', child: Text(q == null ? 'Fill with a random question' : 'Replace with another')),
         const PopupMenuItem(value: 'choose', child: Text('Choose from the bank')),
         PopupMenuItem(value: 'edit', child: Text(q == null ? 'Write a question' : 'Correct this question')),
@@ -474,8 +503,13 @@ class _DraftQuestion extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: 40, right: Space.md, top: Space.xs),
               child: Text(
-                [q.subject, if (q.explanation != null && q.explanation!.isNotEmpty) q.explanation!, if (changed) 'changed'].join(' · '),
-                style: t.labelSmall?.copyWith(color: c.onSurfaceVariant),
+                [
+                  q.subject,
+                  if (q.explanation != null && q.explanation!.isNotEmpty) q.explanation!,
+                  if (!q.checked) 'AI answer, not checked yet',
+                  if (changed) 'changed',
+                ].join(' · '),
+                style: t.labelSmall?.copyWith(color: q.checked ? c.onSurfaceVariant : context.status.warning),
               ),
             ),
           ],

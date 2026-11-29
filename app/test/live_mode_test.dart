@@ -34,7 +34,7 @@ class FakeUnitRepo implements UnitRepository {
   final bank = <Question>[];
   final queue = <ReviewItem>[
     const ReviewItem(id: 'r1', prompt: 'Who is the Supreme Commander?', options: ['PM', 'President', 'CDS', 'RM'],
-        source: 'Special Subject (Army) JD/JW (2025) · AF I · Q1', page: 12),
+        source: 'Special Subject (Army) SD/SW (Oct 2025) · AF I · Q1', page: 12),
   ];
   final approvals = <(String, int)>[];
   bool failAnnouncements = false;
@@ -132,11 +132,19 @@ class FakeUnitRepo implements UnitRepository {
   Future<List<ReviewItem>> reviewQueue() async => List.of(queue);
 
   @override
-  Future<void> approveQuestion(String id, int answer) async {
+  Future<String> approveQuestion(String id, int answer, {String? prompt, List<String>? options}) async {
     approvals.add((id, answer));
-    final item = queue.firstWhere((q) => q.id == id);
-    queue.remove(item);
-    bank.add(Question(id: 'a$id', subject: 'AF I', prompt: item.prompt, options: item.options, correctIndex: answer));
+    final i = queue.indexWhere((q) => q.id == id);
+    if (i >= 0) {
+      final item = queue.removeAt(i);
+      bank.add(Question(id: 'a$id', subject: 'AF I', prompt: item.prompt, options: item.options, correctIndex: answer));
+    } else {
+      final old = bank.firstWhere((q) => q.id == id);
+      bank.remove(old);
+      bank.add(Question(id: 'a$id', subject: old.subject, prompt: prompt ?? old.prompt, options: options ?? old.options,
+          correctIndex: answer));
+    }
+    return 'a$id';
   }
 
   @override
@@ -359,6 +367,8 @@ class LiveAuth implements AuthRepository {
   Future<void> signOut() async {}
 }
 
+const csuoUser = AppUser(id: 'u5', fullName: 'Rohan Das', role: AppRole.seniorCadet, appointment: Appointment.csuo,
+    unitName: 'Test Unit', unitId: 'unit-1');
 const cadet = AppUser(id: 'u1', fullName: 'Meera Nair', role: AppRole.cadet, wing: Wing.army,
     division: Division.sd, unitName: 'Test Unit', unitId: 'unit-1');
 const ano = AppUser(id: 'u2', fullName: 'Kavitha Iyer', role: AppRole.ano, rank: 'Lt',
@@ -523,22 +533,48 @@ void main() {
     expect(find.text('Offline ready'), findsOneWidget);
   });
 
-  testWidgets('ANO approves a précis question and it joins the practice bank', (tester) async {
+  testWidgets('a senior sets the answer for a précis question with none; it joins the practice bank', (tester) async {
     final (c, repo) = await pumpLive(tester, ano, size: const Size(1280, 900));
     expect(c.read(questionBankProvider), isEmpty);
     c.read(routerProvider).push(Routes.review);
     await tester.pumpAndSettle();
     expect(find.text('Who is the Supreme Commander?'), findsOneWidget);
-    expect(find.text('Special Subject (Army) JD/JW (2025) · AF I · Q1 · p. 12'), findsOneWidget);
-    // Approve is disabled until an answer is picked.
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Approve answer')).onPressed, isNull);
+    expect(find.text('Special Subject (Army) SD/SW (Oct 2025) · AF I · Q1 · p. 12'), findsOneWidget);
+    // Disabled until an answer is picked (no AI answer for this one).
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save answer')).onPressed, isNull);
     await tester.tap(find.text('President'));
     await tester.pump();
-    await tester.tap(find.text('Approve answer'));
+    await tester.tap(find.text('Save answer'));
     await tester.pumpAndSettle();
     expect(repo.approvals, [('r1', 1)]);
     expect(find.text('All caught up'), findsOneWidget);
     expect(c.read(questionBankProvider).single.correctIndex, 1);
+  });
+
+  testWidgets('an AI answer comes pre-selected: one tap confirms it, or pick another', (tester) async {
+    final repo = FakeUnitRepo();
+    repo.queue
+      ..clear()
+      ..addAll(const [
+        ReviewItem(id: 'r2', prompt: 'Highest gallantry award in war?', options: ['Vir Chakra', 'Param Vir Chakra', 'Kirti Chakra', 'Sena Medal'],
+            source: 'Special Subject (Army) SD/SW (Oct 2025) · AF III · Q4', suggested: 1, note: 'AI · models agree'),
+        ReviewItem(id: 'r3', prompt: 'How many directorates does the NCC have?', options: ['15', '16', '17', '18'],
+            source: 'NB & CP SD/SW (Oct 2025) · NCC I · Q2', suggested: 0, note: 'AI · models disagree, please check'),
+      ]);
+    await pumpLive(tester, csuoUser, repo: repo, size: const Size(1280, 900));
+    final c = ProviderScope.containerOf(tester.element(find.byType(MaterialApp).first));
+    c.read(routerProvider).push(Routes.review);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('AI picked B'), findsOneWidget);
+    await tester.tap(find.text('Confirm answer'));
+    await tester.pumpAndSettle();
+    // Next one: the AI was unsure and wrong; pick 17
+    expect(find.textContaining('models disagree, please check'), findsOneWidget);
+    await tester.tap(find.text('17'));
+    await tester.pump();
+    await tester.tap(find.text('Save answer'));
+    await tester.pumpAndSettle();
+    expect(repo.approvals, [('r2', 1), ('r3', 2)]);
   });
 
   testWidgets('cadets cannot open the review screen', (tester) async {
@@ -1154,7 +1190,7 @@ void main() {
     });
 
     test('Ustaad errors explain what to do', () {
-      expect(ustaadErrorMessage(404, {'code': 'NOT_FOUND'}), contains('Ask your ANO to set it up'));
+      expect(ustaadErrorMessage(404, {'code': 'NOT_FOUND'}), contains('Ask whoever set up Phoenix'));
       expect(ustaadErrorMessage(429, {'error': 'Ustaad is busy right now.'}), 'Ustaad is busy right now.');
       expect(ustaadErrorMessage(401, null), contains('sign in again'));
     });

@@ -135,7 +135,7 @@ const cCertInsights = ExamInsights(
   durationMinutes: 180,
   passRule: '33% in each paper and in aggregate',
   negativeMarks: 0.5,
-  negativeNote: '−0.5 per wrong answer assumed, as in B Cert; confirm with your ANO',
+  negativeNote: '−0.5 per wrong answer assumed, as in B Cert; confirm with your seniors',
   questionsAnalysed: 1732,
   subjects: [
     SubjectInsight(paper: ExamPaper.common, name: 'Personality Development', marks: 70, groupCodes: ['PDLS'], bankQuestions: 245, bankSections: ['Personality Development'], note: '', topChapters: [

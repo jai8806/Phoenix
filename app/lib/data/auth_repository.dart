@@ -135,9 +135,9 @@ class SupabaseAuthRepository implements AuthRepository {
       await _client.rpc('join_unit', params: {'code': code});
     } on PostgrestException catch (e) {
       throw AuthFailure(e.message.contains('Unknown unit code')
-          ? "That code doesn't match a unit. Check it with your ANO and try again."
+          ? "That code doesn't match a unit. Check it with your CSUO / SUO and try again."
           : e.message.contains('already belong')
-              ? 'You already belong to a unit. Ask your ANO if you need to move.'
+              ? 'You already belong to a unit. Ask your CSUO / SUO if you need to move.'
               : "We couldn't join the unit just now. Try again in a moment.");
     }
     return _loadProfile(_client.auth.currentUser!.id);

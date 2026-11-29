@@ -171,7 +171,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
           body = EmptyState(
             icon: Icons.event_busy_outlined,
             title: 'This exam has closed',
-            message: 'Uploads closed${t.closesAt == null ? '' : ' at ${DateFormat('h:mm a').format(t.closesAt!)}'}. Ask your ANO if you missed it.',
+            message: 'Uploads closed${t.closesAt == null ? '' : ' at ${DateFormat('h:mm a').format(t.closesAt!)}'}. Ask your CSUO / SUO if you missed it.',
           );
       }
     }
@@ -222,7 +222,7 @@ class _Lobby extends StatelessWidget {
         child: Column(children: [
           const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
           const SizedBox(height: Space.sm),
-          Text('Waiting for your ANO to start the exam…', style: t.bodyMedium),
+          Text('Waiting for the exam to start…', style: t.bodyMedium),
           TextButton.icon(onPressed: onRefresh, icon: const Icon(Icons.refresh), label: const Text('Check now')),
         ]),
       ),

@@ -6,6 +6,9 @@ class Question {
     required this.options,
     required this.correctIndex,
     this.explanation,
+    this.checked = true,
+    this.shared = false,
+    this.answerNote,
   }) : assert(correctIndex >= 0);
 
   final String id;
@@ -14,6 +17,15 @@ class Question {
   final List<String> options;
   final int correctIndex;
   final String? explanation;
+
+  /// False while the answer is the AI's and no senior has confirmed it.
+  final bool checked;
+
+  /// A précis question shared by all units (corrections make a unit copy).
+  final bool shared;
+
+  /// How the answer was set, e.g. "AI · both models agree".
+  final String? answerNote;
 }
 
 /// How a test is marked. Negative marking is stored as a positive number
@@ -328,11 +340,17 @@ class ReviewItem {
     required this.options,
     required this.source,
     this.page,
+    this.suggested,
+    this.note,
   });
 
   final String id;
   final String prompt;
   final List<String> options;
+
+  /// The AI's answer, if it set one.
+  final int? suggested;
+  final String? note;
 
   /// Where it comes from, e.g. "Special Subject (Army) JD/JW (2025) · AF I · Q3".
   final String source;

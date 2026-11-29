@@ -130,7 +130,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           onSelectionChanged: (s) => setState(() => _year = s.isEmpty ? null : s.first),
         ),
         const SizedBox(height: Space.sm),
-        Text('Your wing and division pick the right study material. Your ANO changes roles.',
+        Text('Your wing and division pick the right study material. Your CSUO / SUO changes ranks and appointments.',
             style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
         if (_error != null) ...[
           const SizedBox(height: Space.lg),

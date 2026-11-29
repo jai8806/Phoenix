@@ -31,7 +31,7 @@ class AnnouncementsScreen extends ConsumerWidget {
       const SizedBox(height: Space.md),
       if (items.isEmpty)
         const EmptyState(icon: Icons.campaign_outlined, title: 'No announcements yet',
-            message: 'Posts from your ANO and senior cadets will appear here.')
+            message: 'Posts from your CSUO / SUO and senior cadets will appear here.')
       else
         ListCard(children: [for (final a in items) AnnouncementTile(a, now: now)]),
     ]);

@@ -153,7 +153,7 @@ class _LearnScreenState extends ConsumerState<LearnScreen> {
         const SectionHeader('Tests from your unit'),
         if (tests.isEmpty)
           const EmptyState(icon: Icons.quiz_outlined, title: 'No tests yet',
-              message: 'Tests your ANO or senior cadets host will appear here. Meanwhile, use Quick practice.')
+              message: 'Tests your CSUO / SUO or senior cadets host will appear here. Meanwhile, use Quick practice.')
         else
           ListCard(children: [
             for (final test in tests) _TestTile(test: test, now: now),
@@ -241,7 +241,7 @@ class _TestTile extends StatelessWidget {
         leading: Icon(Icons.description_outlined, color: live ? c.primary : null),
         title: Text(test.title),
         subtitle: Text(test.startedAt == null
-            ? 'OMR mock · ${test.questionIds.length} Q · 3 h · waiting for your ANO to start'
+            ? 'OMR mock · ${test.questionIds.length} Q · 3 h · waiting for the exam to start'
             : live
                 ? (now.isBefore(test.paperEndsAt!) ? 'Live now · open the question paper' : 'Scan your OMR sheet now')
                 : 'Closed · missed'),

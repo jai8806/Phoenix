@@ -44,3 +44,17 @@ Patterns (`app/lib/domain/omr/exam_pattern.dart`):
 * Limits, said plainly to cadets in the app: whoever runs the Supabase project could, with
   effort, correlate server request logs with query times. Inside the app, nobody (seniors,
   ANO) can see who asked.
+
+## Précis questions without an answer key
+
+The précis prints no answers. Each précis question gets an answer from its own chapter's
+passages by a vote of several AI models (`content/build/supabase_setup/45_precis_answers.sql`)
+and goes live straight away with `answer_checked = false` and a note
+(`AI · models agree`, `… most models agree, worth a check`, `… models disagree, please check`).
+Seniors confirm or correct them in Tests → Check précis answers (unsure ones first) or from
+a mock draft. `adopt_question()` turns a confirmation or correction into the unit's own
+checked copy, which replaces the shared question for that unit.
+
+The ANO supervises: they can do everything, but CSUO and SUO run the unit day to day. The
+ANO's overview shows the command team, and the ANO alone reads diary entries cadets share
+and the Ustaad question log.

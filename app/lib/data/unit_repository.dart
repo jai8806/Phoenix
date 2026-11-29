@@ -38,7 +38,9 @@ abstract interface class UnitRepository {
   /// Approved questions the cadet can practise with (unit bank and shared approved ones).
   Future<List<Question>> approvedQuestions();
   Future<List<ReviewItem>> reviewQueue();
-  Future<void> approveQuestion(String id, int answer);
+  /// Confirms or corrects a question for the unit; returns the id cadets now get
+  /// (a shared question becomes the unit's own copy).
+  Future<String> approveQuestion(String id, int answer, {String? prompt, List<String>? options});
 
   Future<List<KnowledgeDocument>> documents();
 
@@ -266,10 +268,12 @@ class SupabaseUnitRepository implements UnitRepository {
   Future<List<Question>> approvedQuestions() => _guard(() async {
         final rows = await _client
             .from('questions')
-            .select('id, subject, prompt, options, correct_index, explanation')
+            .select('id, unit_id, subject, prompt, options, correct_index, explanation, answer_checked, answer_note, adopted_from')
             .eq('status', 'approved')
-            .limit(2000);
-        return [for (final r in rows) questionFromRow(r)];
+            .limit(5000);
+        // A shared question the unit corrected is replaced by its own copy.
+        final adopted = {for (final r in rows) if (r['adopted_from'] != null) r['adopted_from']};
+        return [for (final r in rows) if (!adopted.contains(r['id'])) questionFromRow(r)];
       }, 'load practice questions');
 
   @override
@@ -279,9 +283,15 @@ class SupabaseUnitRepository implements UnitRepository {
       }, 'load questions to review');
 
   @override
-  Future<void> approveQuestion(String id, int answer) => _guard(() async {
-        await _client.rpc('adopt_question', params: {'qid': id, 'answer': answer});
-      }, 'approve the question');
+  Future<String> approveQuestion(String id, int answer, {String? prompt, List<String>? options}) => _guard(() async {
+        final newId = await _client.rpc('adopt_question', params: {
+          'qid': id,
+          'answer': answer,
+          'new_prompt': ?prompt,
+          'new_options': ?options,
+        });
+        return newId as String;
+      }, 'save the answer');
 
   @override
   Future<List<KnowledgeDocument>> documents() => _guard(() async {
@@ -383,7 +393,7 @@ class SupabaseUnitRepository implements UnitRepository {
   Future<List<Question>> testQuestions(String testId) => _guard(() async {
         final rows = await _client
             .from('test_questions')
-            .select('position, questions(id, subject, prompt, options, correct_index, explanation)')
+            .select('position, questions(id, unit_id, subject, prompt, options, correct_index, explanation, answer_checked, answer_note)')
             .eq('test_id', testId)
             .order('position');
         return [
@@ -558,7 +568,7 @@ class SupabaseUnitRepository implements UnitRepository {
             })
             .eq('id', test.id)
             .select('id');
-        if (rows.isEmpty) throw const UnitDataFailure('Only your ANO or a senior cadet can start the exam.');
+        if (rows.isEmpty) throw const UnitDataFailure('Only senior cadets or the ANO can start the exam.');
         return test.copyWith(startedAt: now.toLocal(), opensAt: now.toLocal(), closesAt: closes.toLocal());
       }, 'start the exam');
 
@@ -784,6 +794,9 @@ Question questionFromRow(Map<String, dynamic> r) => Question(
       options: [for (final o in r['options'] as List) o as String],
       correctIndex: (r['correct_index'] as num).toInt(),
       explanation: null,
+      checked: r['answer_checked'] != false,
+      shared: r.containsKey('unit_id') && r['unit_id'] == null,
+      answerNote: r['answer_note'] as String?,
     );
 
 ReviewItem reviewItemFromRow(Map<String, dynamic> r) => ReviewItem(
@@ -792,6 +805,8 @@ ReviewItem reviewItemFromRow(Map<String, dynamic> r) => ReviewItem(
       options: [for (final o in r['options'] as List) o as String],
       source: [r['subject'], r['explanation']].whereType<String>().join(' · '),
       page: (r['source_page'] as num?)?.toInt(),
+      suggested: (r['correct_index'] as num?)?.toInt(),
+      note: r['answer_note'] as String?,
     );
 
 TestDefinition testFromRow(Map<String, dynamic> r, {double? myScore}) {
@@ -875,7 +890,7 @@ String _subjectLabel(String? subject, String? explanation) {
 /// What to tell the cadet when the Ustaad function call fails.
 String ustaadErrorMessage(int status, Object? details) {
   if (details is Map && details['error'] is String) return details['error'] as String;
-  if (status == 404) return "Ustaad isn't switched on for your unit yet. Ask your ANO to set it up.";
+  if (status == 404) return "Ustaad isn't switched on for your unit yet. Ask whoever set up Phoenix for your unit to switch it on.";
   if (status == 401) return 'Your session has expired. Sign out and sign in again.';
   return "Ustaad couldn't answer just now. Try again in a moment.";
 }

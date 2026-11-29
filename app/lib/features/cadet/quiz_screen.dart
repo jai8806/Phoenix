@@ -109,7 +109,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
     final fmt = DateFormat('EEE d MMM, h:mm a');
     if (def.attempted && !def.hasClosed(now)) {
       _blocked = 'You scored ${_fmtScore(def.myScore!)} / ${_fmtScore(def.maxScore)}. '
-          '${def.closesAt == null ? 'The answer key unlocks when your ANO closes the test.' : 'The answer key unlocks when the test closes on ${fmt.format(def.closesAt!)}.'}';
+          '${def.closesAt == null ? 'The answer key unlocks when the test is closed.' : 'The answer key unlocks when the test closes on ${fmt.format(def.closesAt!)}.'}';
       return;
     }
     if (!def.attempted && !def.hasOpened(now)) {
@@ -259,7 +259,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
       return Scaffold(
         appBar: AppBar(title: Text(_title)),
         body: const EmptyState(icon: Icons.quiz_outlined, title: 'No questions yet',
-            message: 'Your ANO approves précis questions in the Command Center; they will appear here for practice.'),
+            message: 'Précis questions appear here once your unit\'s study material is loaded.'),
       );
     }
     if (_result != null) {

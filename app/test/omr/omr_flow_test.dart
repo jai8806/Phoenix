@@ -79,7 +79,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text(set), findsOneWidget); // the lobby shows the cadet's set
-    expect(find.textContaining('Waiting for your ANO'), findsOneWidget);
+    expect(find.textContaining('Waiting for the exam to start'), findsOneWidget);
 
     // The ANO starts it; the cadet's phone picks it up.
     await repo.startTest(repo.testsList.single.copyWith(startedAt: DateTime.now()));

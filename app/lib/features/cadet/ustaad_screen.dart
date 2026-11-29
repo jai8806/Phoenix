@@ -478,7 +478,7 @@ class _AiAnswerState extends State<_AiAnswer> {
           if (r.general)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text('General knowledge: check it with your ANO before relying on it.',
+              child: Text('General knowledge, not from the précis: check it with your seniors before relying on it.',
                   style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
             ),
           const SizedBox(height: Space.sm),

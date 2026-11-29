@@ -250,7 +250,7 @@ class ChapterScreen extends ConsumerWidget {
             ? const EmptyState(
                 icon: Icons.menu_book_outlined,
                 title: 'Not loaded yet',
-                message: 'This chapter is not in the study material on your unit yet. Ask your ANO.')
+                message: 'This chapter is not in the study material on your unit yet. Ask your CSUO / SUO.')
             : const SizedBox.shrink();
     }
 
@@ -420,7 +420,7 @@ class ChapterScreen extends ConsumerWidget {
               leading: const Icon(Icons.quiz_outlined),
               title: Text(questions == 0 ? 'No questions for $code yet' : 'Practise $questions question${questions == 1 ? '' : 's'} from $code'),
               subtitle: Text(questions == 0
-                  ? 'Your ANO approves this chapter\'s questions in the review queue.'
+                  ? 'This chapter has no précis questions yet.'
                   : 'Quick, untimed check of what you just read.'),
               trailing: questions == 0 ? null : const Icon(Icons.play_arrow),
               onTap: questions == 0 ? null : () => context.push(Routes.quiz('chapter:$code')),

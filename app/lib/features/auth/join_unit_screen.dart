@@ -28,7 +28,7 @@ class _JoinUnitScreenState extends ConsumerState<JoinUnitScreen> {
   Future<void> _join() async {
     final code = _code.text.trim();
     if (code.isEmpty) {
-      setState(() => _error = 'Enter the unit code your ANO shared.');
+      setState(() => _error = 'Enter the unit code your CSUO / SUO shared.');
       return;
     }
     setState(() {
@@ -64,7 +64,7 @@ class _JoinUnitScreenState extends ConsumerState<JoinUnitScreen> {
                 Text('Join your unit', style: t.headlineSmall),
                 const SizedBox(height: Space.xs),
                 Text(
-                  'Welcome${user == null ? '' : ', ${user.firstName}'}. Enter the 8-character code your ANO '
+                  'Welcome${user == null ? '' : ', ${user.firstName}'}. Enter the 8-character code your CSUO / SUO '
                   'or senior cadet shared to see your unit\'s calendar, tests and study material.',
                   style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant),
                 ),

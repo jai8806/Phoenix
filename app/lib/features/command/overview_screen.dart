@@ -30,6 +30,7 @@ class OverviewScreen extends ConsumerWidget {
       const SizedBox(height: Space.xl),
       if (live) const _LiveSummary() else const _SampleSummary(),
       if (live && (user?.canHandleQueries(toAllSeniors: true) ?? false)) const _QueriesCard(),
+      if (user?.role.isAno ?? false) const _CommandTeamCard(),
       const SectionHeader('Coming up'),
       if (upcoming.isEmpty)
         const EmptyState(icon: Icons.event_available, title: 'Nothing scheduled',
@@ -166,6 +167,57 @@ class _QueriesCard extends ConsumerWidget {
               : '$waiting waiting for a reply'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.push(Routes.queryInbox),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// For the ANO, who supervises: who runs the unit day to day.
+class _CommandTeamCard extends ConsumerWidget {
+  const _CommandTeamCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final team = [for (final m in ref.watch(membersProvider)) if (m.appointment != null) m]
+      ..sort((a, b) => a.appointment!.index.compareTo(b.appointment!.index));
+    final command = team.where((m) => m.appointment!.isCommand).toList();
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.md),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(Space.lg),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(Icons.military_tech_outlined, color: c.primary),
+              const SizedBox(width: Space.sm),
+              Expanded(child: Text('Unit command', style: t.titleMedium)),
+              TextButton(onPressed: () => context.go(Routes.cadets), child: const Text('Appointments')),
+            ]),
+            const SizedBox(height: Space.xs),
+            if (command.isEmpty)
+              Text('No CSUO or SUO appointed yet. Appoint them from Cadets: they run the unit day to day '
+                  '(roster, mocks, roll-calls, anonymous queries) while you supervise.',
+                  style: t.bodyMedium?.copyWith(color: context.status.warning))
+            else ...[
+              Text('They run the unit day to day; you supervise and can step in on anything.', style: t.bodySmall),
+              const SizedBox(height: Space.sm),
+              Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
+                for (final m in team)
+                  Chip(
+                    avatar: CircleAvatar(
+                      backgroundColor: m.appointment!.isCommand ? c.primary : c.surfaceContainerHighest,
+                      child: Text(m.appointment!.label[0],
+                          style: t.labelSmall?.copyWith(color: m.appointment!.isCommand ? c.onPrimary : c.onSurfaceVariant)),
+                    ),
+                    label: Text('${m.appointment!.label} · ${m.fullName}'),
+                  ),
+              ]),
+            ],
+          ]),
         ),
       ),
     );
