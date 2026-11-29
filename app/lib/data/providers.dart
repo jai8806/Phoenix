@@ -10,6 +10,7 @@ import '../domain/hosted_tests.dart';
 import '../domain/omr/progress.dart';
 import 'auth_repository.dart';
 import 'demo/demo_data.dart';
+import 'models/cadet_record.dart';
 import 'models/comms.dart';
 import 'models/queries.dart';
 import 'models/diary.dart';
@@ -815,3 +816,43 @@ final queryInboxProvider = FutureProvider.autoDispose<List<AnonQuery>>((ref) asy
   if (repo == null || me == null || !me.canHandleQueries(toAllSeniors: true)) return const [];
   return repo.queryInbox();
 });
+
+
+// ---------------------------------------------------------------------------
+// Cadet records (nominal rolls)
+// ---------------------------------------------------------------------------
+final cadetRecordsProvider = NotifierProvider<CadetRecordsController, AsyncValue<List<CadetRecord>>>(CadetRecordsController.new);
+
+class CadetRecordsController extends Notifier<AsyncValue<List<CadetRecord>>> {
+  @override
+  AsyncValue<List<CadetRecord>> build() {
+    final repo = ref.watch(unitRepositoryProvider);
+    final me = ref.watch(authControllerProvider);
+    if (repo == null || me == null || !me.isCommand) return const AsyncData([]);
+    repo.cadetRecords().then((v) {
+      if (ref.mounted) state = AsyncData(v);
+    }, onError: (Object e, StackTrace st) {
+      if (ref.mounted) state = AsyncError(e, st);
+    });
+    return const AsyncLoading();
+  }
+
+  Future<void> reload() async {
+    final repo = ref.read(unitRepositoryProvider);
+    if (repo == null) return;
+    state = AsyncData(await repo.cadetRecords());
+  }
+
+  Future<CadetRecord> save(String? id, Map<String, Object?> changes) async {
+    final repo = ref.read(unitRepositoryProvider)!;
+    final saved = await repo.saveCadetRecord(id, changes);
+    final list = state.value ?? const <CadetRecord>[];
+    state = AsyncData([for (final c in list) if (c.id != saved.id) c, saved]);
+    return saved;
+  }
+
+  Future<void> remove(String id) async {
+    await ref.read(unitRepositoryProvider)?.deleteCadetRecord(id);
+    state = AsyncData([for (final c in state.value ?? const <CadetRecord>[]) if (c.id != id) c]);
+  }
+}

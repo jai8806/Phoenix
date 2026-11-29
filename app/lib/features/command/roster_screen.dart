@@ -7,6 +7,7 @@ import '../../data/models/roster.dart';
 import '../../data/models/user.dart';
 import '../../data/providers.dart';
 import '../shared/widgets.dart';
+import 'nominal_roll_screen.dart';
 
 class RosterScreen extends ConsumerStatefulWidget {
   const RosterScreen({super.key});
@@ -38,6 +39,8 @@ class _RosterScreenState extends ConsumerState<RosterScreen> {
     final c = Theme.of(context).colorScheme;
 
     return PageBody(children: [
+      const NominalRollCard(),
+      if (me?.isCommand ?? false) const SizedBox(height: Space.md),
       TextField(
         onChanged: (v) => setState(() => _query = v),
         decoration: const InputDecoration(

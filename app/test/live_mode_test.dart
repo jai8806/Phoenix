@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app.dart';
 import 'package:phoenix/core/router/app_router.dart';
 import 'package:phoenix/data/auth_repository.dart';
+import 'package:phoenix/data/models/cadet_record.dart';
 import 'package:phoenix/data/models/comms.dart';
 import 'package:phoenix/data/models/diary.dart';
 import 'package:phoenix/data/models/queries.dart';
@@ -183,6 +184,27 @@ class FakeUnitRepo implements UnitRepository {
   }
 
   final published = <(String, DateTime?)>[];
+
+  // Cadet records -------------------------------------------------------------
+  final records = <CadetRecord>[];
+
+  @override
+  Future<List<CadetRecord>> cadetRecords() async => List.of(records);
+
+  @override
+  Future<CadetRecord> saveCadetRecord(String? id, Map<String, Object?> changes) async {
+    final i = records.indexWhere((r) => r.id == id);
+    final saved = i < 0 ? CadetRecord(id: 'c${records.length + 1}', data: {'rank': 'CDT', ...changes}) : records[i].copyWith(changes);
+    if (i < 0) {
+      records.add(saved);
+    } else {
+      records[i] = saved;
+    }
+    return saved;
+  }
+
+  @override
+  Future<void> deleteCadetRecord(String id) async => records.removeWhere((r) => r.id == id);
 
   // Anonymous queries: stored by ticket, never by person (like the server).
   final queriesByTicket = <String, AnonQuery>{};
@@ -1118,6 +1140,60 @@ void main() {
     await c.read(authControllerProvider.notifier).signOut();
     await tester.pumpAndSettle();
     expect(figureStore.files, isEmpty);
+  });
+
+  testWidgets('nominal roll: the coming list from a roll-call is ticked; cadets cannot open it', (tester) async {
+    final repo = FakeUnitRepo();
+    repo.records.addAll([
+      CadetRecord(id: 'c1', data: const {'regt_no': 'KA2025SWIA9991425', 'name': 'MEERA NAIR', 'wing': 'SW', 'enrol_year': 2025, 'rank': 'CDT',
+          'aadhaar': '111122223333', 'account_no': '12345', 'ifsc': 'SBIN0000001', 'dob': '2007-01-02'}),
+      CadetRecord(id: 'c2', data: const {'regt_no': 'KA2024SDIA9990092', 'name': 'TEST CADET SD', 'wing': 'SD', 'enrol_year': 2024, 'rank': 'CDT'}),
+      CadetRecord(id: 'c3', data: const {'regt_no': 'KA2026SDIA9990700', 'name': 'THIRD CADET', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}),
+    ]);
+    repo.eventsList.add(CalendarEvent(id: 'ev9', title: 'ALC V', kind: EventKind.camp, startsAt: now.add(const Duration(days: 9)),
+        needsResponse: true));
+    repo.responsesList.add(EventResponse(eventId: 'ev9', cadetId: 'u1', cadetName: 'Meera Nair', status: Attendance.coming));
+
+    final (c, _) = await pumpLive(tester, csuoUser, repo: repo, size: const Size(1280, 1200));
+    c.read(routerProvider).go(Routes.cadets);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nominal roll generator'));
+    await tester.pumpAndSettle();
+    expect(find.text('All 3'), findsOneWidget);
+    expect(find.text('1st 1'), findsOneWidget); // 2026 batch
+    await tester.tap(find.textContaining('coming" list from a roll-call'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ALC V'));
+    await tester.pumpAndSettle();
+    expect(find.text('Make nominal roll (1)'), findsOneWidget);
+    expect(find.text('1 coming to "ALC V" ticked.'), findsOneWidget);
+    expect(tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, 'MEERA NAIR')).value, isTrue);
+
+    await tester.tap(find.text('Tick all shown'));
+    await tester.pump();
+    await tester.tap(find.text('Make nominal roll (3)'));
+    await tester.pumpAndSettle();
+    expect(find.text('NOMINAL ROLL OF ALC V'), findsOneWidget);
+    expect(find.text('3 cadets · SD 2 · SW 1'), findsOneWidget);
+    expect(find.textContaining('AADHAR NUMBER: TEST CADET SD, THIRD CADET'), findsOneWidget); // missing details flagged
+  });
+
+  testWidgets('a cadet who left NCC is removed from the records', (tester) async {
+    final repo = FakeUnitRepo()
+      ..records.add(CadetRecord(id: 'c1', data: const {'regt_no': 'KA2025SDIA9991441', 'name': 'LEFT CADET', 'wing': 'SD', 'enrol_year': 2025}));
+    final (c, _) = await pumpLive(tester, ano, repo: repo, size: const Size(1280, 1200));
+    c.read(routerProvider).go(Routes.cadets);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nominal roll generator'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit LEFT CADET'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Left NCC'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(repo.records, isEmpty);
+    expect(find.text('LEFT CADET'), findsNothing);
   });
 
   group('row mapping', () {

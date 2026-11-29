@@ -12,6 +12,7 @@ import '../../data/models/comms.dart';
 import '../../data/providers.dart';
 import '../../data/unit_repository.dart';
 import '../../domain/roll_call.dart';
+import '../command/nominal_roll_screen.dart';
 import 'widgets.dart';
 
 /// Everyone's replies to one event (admins), reloaded on demand.
@@ -334,6 +335,14 @@ class _RollCallPanelState extends ConsumerState<_RollCallPanel> {
           Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
             FilledButton.icon(onPressed: () => _copy(rc), icon: const Icon(Icons.copy), label: const Text('Copy summary')),
             OutlinedButton.icon(onPressed: () => _pdf(rc), icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Report PDF')),
+            if (ref.watch(authControllerProvider)?.isCommand ?? false)
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => NominalRollScreen(eventId: widget.event.id),
+                )),
+                icon: const Icon(Icons.table_view),
+                label: const Text('Nominal roll'),
+              ),
             OutlinedButton.icon(
               onPressed: () => ref.invalidate(eventResponsesProvider(widget.event.id)),
               icon: const Icon(Icons.refresh),

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'models/cadet_record.dart';
 import 'models/comms.dart';
 import 'models/queries.dart';
 import 'models/diary.dart';
@@ -77,6 +78,15 @@ abstract interface class UnitRepository {
 
   /// Saves a question written or corrected by the unit (approved for the unit).
   Future<Question> addUnitQuestion(Question q);
+
+  // Cadet records (nominal rolls): ANO, CSUO, SUO only -----------------------
+  Future<List<CadetRecord>> cadetRecords();
+
+  /// Saves [changes] to a record, or adds a cadet when [id] is null. Returns it.
+  Future<CadetRecord> saveCadetRecord(String? id, Map<String, Object?> changes);
+
+  /// A cadet who left NCC: their details are deleted.
+  Future<void> deleteCadetRecord(String id);
 
   // Anonymous queries -------------------------------------------------------
   /// Sends a query; nothing that names the asker is stored.
@@ -451,6 +461,25 @@ class SupabaseUnitRepository implements UnitRepository {
           'title': ?title,
         }).eq('id', testId);
       }, 'publish the mock');
+
+  @override
+  Future<List<CadetRecord>> cadetRecords() => _guard(() async {
+        final rows = await _client.from('cadet_records').select().order('regt_no').limit(2000);
+        return [for (final r in rows) CadetRecord(id: r['id'] as String, data: r)];
+      }, 'load the cadet records');
+
+  @override
+  Future<CadetRecord> saveCadetRecord(String? id, Map<String, Object?> changes) => _guard(() async {
+        final row = id == null
+            ? await _client.from('cadet_records').insert({...changes, 'unit_id': _unitId}).select().single()
+            : await _client.from('cadet_records').update(changes).eq('id', id).select().single();
+        return CadetRecord(id: row['id'] as String, data: row);
+      }, 'save the cadet\'s details');
+
+  @override
+  Future<void> deleteCadetRecord(String id) => _guard(() async {
+        await _client.from('cadet_records').delete().eq('id', id);
+      }, 'remove the cadet');
 
   @override
   Future<void> askQuery(String token, {required String subject, required String body, required QueryCategory category, required bool toAllSeniors}) =>
