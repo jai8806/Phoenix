@@ -155,6 +155,18 @@ class _EditMemberSheetState extends ConsumerState<_EditMemberSheet> {
   bool _saving = false;
   String? _error;
 
+  /// Rank and appointment go together: an SUO rank is the SUO appointment.
+  void _pickRank(String r) {
+    _rank = r;
+    final a = Appointment.values.where((a) => a.label == r).firstOrNull;
+    if (a != null) {
+      _role = AppRole.seniorCadet;
+      _appointment = a;
+    } else if (_appointment != null) {
+      _appointment = null;
+    }
+  }
+
   Future<void> _save() async {
     setState(() {
       _saving = true;
@@ -187,7 +199,7 @@ class _EditMemberSheetState extends ConsumerState<_EditMemberSheet> {
         const SizedBox(height: Space.sm),
         Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
           for (final r in ranks)
-            ChoiceChip(label: Text(r), selected: _rank == r, onSelected: (_) => setState(() => _rank = r)),
+            ChoiceChip(label: Text(r), selected: _rank == r, onSelected: (_) => setState(() => _pickRank(r))),
         ]),
         const SizedBox(height: Space.lg),
         Text('Appointment', style: t.labelLarge),
@@ -199,6 +211,7 @@ class _EditMemberSheetState extends ConsumerState<_EditMemberSheet> {
             onSelected: (_) => setState(() {
               _role = AppRole.cadet;
               _appointment = null;
+              if (Appointment.values.any((a) => a.label == _rank)) _rank = 'CDT';
             }),
           ),
           for (final a in Appointment.values)
@@ -208,7 +221,7 @@ class _EditMemberSheetState extends ConsumerState<_EditMemberSheet> {
               onSelected: (_) => setState(() {
                 _role = AppRole.seniorCadet;
                 _appointment = a;
-                if (cadetRanks.indexOf(_rank ?? 'CDT') < cadetRanks.indexOf(a.label)) _rank = a.label;
+                _rank = a.label;
               }),
             ),
           ChoiceChip(
@@ -217,6 +230,7 @@ class _EditMemberSheetState extends ConsumerState<_EditMemberSheet> {
             onSelected: (_) => setState(() {
               _role = AppRole.seniorCadet;
               _appointment = null;
+              if (Appointment.values.any((a) => a.label == _rank)) _rank = 'SGT';
             }),
           ),
         ]),

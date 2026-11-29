@@ -941,6 +941,21 @@ void main() {
     expect(find.text('Present on the day'), findsOneWidget);
   });
 
+  testWidgets('picking the rank SUO makes the cadet SUO with full command', (tester) async {
+    final (c, repo) = await pumpLive(tester, ano, size: const Size(1280, 1000));
+    c.read(routerProvider).go(Routes.cadets);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Meera Nair'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'SUO').first); // the rank chip
+    await tester.pump();
+    expect(find.textContaining('SUO: full authority with the ANO'), findsOneWidget);
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(repo.memberUpdates.single, ('u1', AppRole.seniorCadet, 'SUO'));
+    expect(repo.lastAppointment, Appointment.suo);
+  });
+
   testWidgets('a CSUO manages the roster too; a JUO cannot', (tester) async {
     const csuo = AppUser(id: 'u5', fullName: 'Rohan Das', role: AppRole.seniorCadet, appointment: Appointment.csuo,
         unitName: 'Test Unit', unitId: 'unit-1');
