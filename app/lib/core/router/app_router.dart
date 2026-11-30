@@ -12,6 +12,7 @@ import '../../features/cadet/diary_screen.dart';
 import '../../features/cadet/edit_profile_screen.dart';
 import '../../features/cadet/learn_screen.dart';
 import '../../features/cadet/profile_screen.dart';
+import '../../features/cadet/practice_screen.dart';
 import '../../features/cadet/quiz_screen.dart';
 import '../../features/cadet/study_screens.dart';
 import '../../features/cadet/today_screen.dart';
@@ -43,6 +44,10 @@ abstract final class Routes {
   static const calendar = '/calendar';
   static const announcements = '/announcements';
   static String quiz(String testId) => '/quiz/${Uri.encodeComponent(testId)}';
+
+  /// Practise every question of `subject:Name`, `chapter:CODE` or `topic:Name`.
+  static String practice(String scope, {bool mistakes = false}) =>
+      '/practice/${Uri.encodeComponent(scope)}${mistakes ? '?mistakes=1' : ''}';
   static const plan = '/study-plan';
   static const editProfile = '/profile/edit';
   static String exam(String testId) => '/exam/${Uri.encodeComponent(testId)}';
@@ -140,6 +145,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/book', builder: (_, s) => BookScreen(title: s.uri.queryParameters['title'] ?? '')),
       GoRoute(path: Routes.calendar, builder: (_, _) => const CalendarScreen(editable: false)),
       GoRoute(path: Routes.announcements, builder: (_, _) => const AnnouncementsScreen(editable: false)),
+      GoRoute(
+        path: '/practice/:scope',
+        builder: (_, state) => PracticeScreen(
+          scopeKey: Uri.decodeComponent(state.pathParameters['scope']!),
+          mistakesOnly: state.uri.queryParameters['mistakes'] == '1',
+        ),
+      ),
       GoRoute(
         path: '/quiz/:testId',
         builder: (_, state) => QuizScreen(testId: Uri.decodeComponent(state.pathParameters['testId']!)),

@@ -19,7 +19,7 @@ List<String> pickTestQuestions({
   final pools = {
     for (final s in insights.ranked())
       if (subjects == null || subjects.contains(s.name))
-        s.name: bank.where((q) => s.bankSections.contains(q.subject)).toList()..shuffle(rng),
+        s.name: bank.where((q) => inSubject(q.subject, s)).toList()..shuffle(rng),
   }..removeWhere((_, pool) => pool.isEmpty);
   // Only subjects with approved questions share out the test.
   final chosen = [for (final s in insights.ranked()) if (pools.containsKey(s.name)) s];
@@ -43,7 +43,7 @@ List<String> pickTestQuestions({
 
 /// How many approved questions each subject has, for the create-test form.
 Map<String, int> bankCountBySubject(List<Question> bank, ExamInsights insights) => {
-      for (final s in insights.ranked()) s.name: bank.where((q) => s.bankSections.contains(q.subject)).length,
+      for (final s in insights.ranked()) s.name: bank.where((q) => inSubject(q.subject, s)).length,
     };
 
 class QuestionStat {

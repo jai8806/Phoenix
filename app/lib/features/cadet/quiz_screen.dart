@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/exam/exam_data.dart';
+import '../../data/exam/insights.dart';
 import '../../data/models/test.dart';
 import '../../data/providers.dart';
 import '../shared/widgets.dart';
@@ -71,7 +72,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
       final insights = insightsFor(ref.read(certTrackProvider));
       final picked = <Question>[];
       for (final s in insights.ranked()) {
-        final pool = bank.where((q) => s.bankSections.contains(q.subject)).toList()..shuffle(rng);
+        final pool = bank.where((q) => inSubject(q.subject, s)).toList()..shuffle(rng);
         picked.addAll(pool.take(s.questions));
       }
       _title = 'Full ${insights.exam} mock';
@@ -88,7 +89,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
     } else if (widget.testId.startsWith('subject:')) {
       final name = widget.testId.substring('subject:'.length);
       final s = subjectNamed(insightsFor(ref.read(certTrackProvider)), name);
-      final pool = bank.where((q) => s?.bankSections.contains(q.subject) ?? false).toList()..shuffle(rng);
+      final pool = bank.where((q) => s != null && inSubject(q.subject, s)).toList()..shuffle(rng);
       _title = name;
       _questions = pool.take(25).toList();
       _marking = const MarkingScheme();

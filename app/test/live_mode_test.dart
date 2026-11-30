@@ -1370,6 +1370,56 @@ void main() {
     expect(find.textContaining('1/2 present · 50%'), findsNWidgets(3));
   });
 
+  testWidgets('practice: every question of a subject, answer shown after each, progress kept, mistakes again', (tester) async {
+    final repo = FakeUnitRepo()
+      ..bank.addAll([
+        Question(id: 'm1', subject: 'Map Reading (MR)', prompt: 'How many cardinal points?', options: const ['Two', 'Four'], correctIndex: 1),
+        Question(id: 'm2', subject: 'MR II', prompt: 'A spur is a', options: const ['Ridge projection', 'River'], correctIndex: 0),
+        Question(id: 'm3', subject: 'Map Reading', prompt: 'Grid north is', options: const ['On the map', 'Magnetic'], correctIndex: 0,
+            checked: false),
+        Question(id: 'w1', subject: 'Weapon Training', prompt: 'Not map reading', options: const ['a', 'b'], correctIndex: 0),
+      ]);
+    final (c, _) = await pumpLive(tester, csuoUser, repo: repo, size: const Size(420, 1000));
+    c.read(routerProvider).push(Routes.subject('Map Reading'));
+    await tester.pumpAndSettle();
+    expect(find.text('Practise all 3 questions'), findsOneWidget);
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    // Answer each of the 3 (whatever order): tap the first option, see feedback, Next.
+    var wrong = 0;
+    for (var i = 0; i < 3; i++) {
+      expect(find.text('Pick an answer'), findsOneWidget);
+      final prompt = [for (final q in repo.bank) if (find.text(q.prompt).evaluate().isNotEmpty) q].single;
+      await tester.tap(find.text(prompt.options.first));
+      await tester.pump();
+      if (prompt.correctIndex == 0) {
+        expect(find.text('Correct'), findsOneWidget);
+      } else {
+        wrong++;
+        expect(find.text('Answer: B. ${prompt.options[1]}'), findsOneWidget);
+      }
+      if (!prompt.checked) expect(find.textContaining('set by AI'), findsOneWidget);
+      await tester.tap(find.text(i == 2 ? 'Finish' : 'Next'));
+      await tester.pumpAndSettle();
+    }
+    expect(wrong, 1);
+    expect(find.text('Section completed'), findsOneWidget);
+    expect(c.read(practiceProgressProvider), {'m1': false, 'm2': true, 'm3': true});
+    // Redo the one mistake.
+    await tester.tap(find.text('Practise my 1 mistake'));
+    await tester.pumpAndSettle();
+    expect(find.text('How many cardinal points?'), findsOneWidget);
+    await tester.tap(find.text('Four'));
+    await tester.pump();
+    await tester.tap(find.text('Finish'));
+    await tester.pumpAndSettle();
+    expect(c.read(practiceProgressProvider)['m1'], isTrue);
+    expect(find.text('3 of 3 done · 100% right overall\nThis sitting: 1 of 1 right'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Completed'), findsOneWidget);
+  });
+
   group('row mapping', () {
     test('tests and attempts map from database rows', () {
       final t = testFromRow({

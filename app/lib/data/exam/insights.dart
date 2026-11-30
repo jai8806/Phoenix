@@ -1,3 +1,4 @@
+import '../../domain/subject_map.dart';
 enum ExamPaper {
   common('Common subjects'),
   special('Special subjects (Army)');
@@ -86,3 +87,8 @@ class ExamInsights {
   /// Share of the whole paper, 0..1.
   double weight(SubjectInsight s) => s.marks / totalMarks;
 }
+
+/// Is a question (by its chapter label) part of [s]? MCQ bank sections, paper
+/// sections and précis chapter codes all count.
+bool inSubject(String label, SubjectInsight s) => s.bankSections.contains(label) || subjectForLabel(label) == s.name;
+

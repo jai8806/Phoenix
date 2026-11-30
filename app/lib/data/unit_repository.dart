@@ -295,21 +295,29 @@ class SupabaseUnitRepository implements UnitRepository {
 
   @override
   Future<List<Question>> approvedQuestions() => _guard(() async {
+        // Supabase returns at most 1,000 rows per request: read the bank page by page.
+        Future<List<Map<String, dynamic>>> all(String columns) async {
+          final out = <Map<String, dynamic>>[];
+          const page = 1000;
+          for (var from = 0;; from += page) {
+            final rows = await _client
+                .from('questions')
+                .select(columns)
+                .eq('status', 'approved')
+                .order('id')
+                .range(from, from + page - 1);
+            out.addAll(rows);
+            if (rows.length < page) return out;
+          }
+        }
+
         List<Map<String, dynamic>> rows;
         try {
-          rows = await _client
-              .from('questions')
-              .select('id, unit_id, subject, prompt, options, correct_index, explanation, answer_checked, answer_note, adopted_from')
-              .eq('status', 'approved')
-              .limit(5000);
+          rows = await all('id, unit_id, subject, prompt, options, correct_index, explanation, answer_checked, answer_note, adopted_from');
         } on PostgrestException catch (e) {
           // A database without the newer columns (setup files 13 / 45 not run yet): load the basics.
           if (!_missingColumn(e)) rethrow;
-          rows = await _client
-              .from('questions')
-              .select('id, unit_id, subject, prompt, options, correct_index, explanation')
-              .eq('status', 'approved')
-              .limit(5000);
+          rows = await all('id, unit_id, subject, prompt, options, correct_index, explanation');
         }
         // A shared question the unit corrected is replaced by its own copy.
         final adopted = {for (final r in rows) if (r['adopted_from'] != null) r['adopted_from']};

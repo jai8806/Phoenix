@@ -17,6 +17,10 @@ import '../../domain/study_format.dart';
 import '../../data/models/figure.dart';
 import '../shared/rich_answer.dart';
 import '../shared/widgets.dart';
+import '../../data/syllabus/precis_chapters.dart';
+import '../../domain/practice.dart';
+import '../../domain/subject_map.dart';
+import 'practice_widgets.dart';
 
 IconData subjectIcon(String name) {
   final n = name.toLowerCase();
@@ -111,91 +115,99 @@ class SubjectScreen extends ConsumerWidget {
         body: const EmptyState(icon: Icons.search_off, title: 'Subject not found', message: 'Go back and pick a subject.'),
       );
     }
-    final chapters = chaptersFor(s);
-    final topCodes = {for (final ch in s.topChapters) ch.code};
+    final chapters = precisChaptersFor(s);
+    Widget pill(IconData icon, String text) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 6),
+          decoration: BoxDecoration(color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(Radii.pill)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 16, color: c.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Text(text, style: t.labelMedium),
+          ]),
+        );
 
     return Scaffold(
       appBar: AppBar(title: Text(s.name)),
       body: PageBody(children: [
-        TileGrid(minTileWidth: 140, children: [
-          StatTile(label: 'Marks', value: '${s.marks}', caption: s.paper.label, icon: Icons.star_outline),
-          StatTile(
-              label: 'Of the paper',
-              value: '${(insights.weight(s) * 100).round()}%',
-              caption: '${s.questions} questions',
-              icon: Icons.pie_chart_outline),
-          StatTile(label: 'To practise', value: '${s.bankQuestions}', caption: 'bank questions', icon: Icons.quiz_outlined),
+        Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
+          pill(Icons.star_outline, '${s.marks} marks'),
+          pill(Icons.pie_chart_outline, '${(insights.weight(s) * 100).round()}% of the paper'),
+          pill(Icons.quiz_outlined, '${s.questions} in the exam'),
         ]),
         if (s.note.isNotEmpty) ...[
           const SizedBox(height: Space.sm),
           Text('Note: ${s.note}.', style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
         ],
-        const SizedBox(height: Space.lg),
-        FilledButton.icon(
-          onPressed: s.bankQuestions == 0 ? null : () => context.push(Routes.quiz('subject:${s.name}')),
-          icon: const Icon(Icons.play_arrow),
-          label: Text('Practise ${s.name}'),
-        ),
-        if (s.topChapters.isNotEmpty) ...[
-          const SectionHeader('Most asked chapters'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(Space.lg),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                for (final ch in s.topChapters)
-                  InkWell(
-                    onTap: () => context.push(Routes.chapter(ch.code)),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: Space.sm),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [
-                          Expanded(child: Text(ch.title, style: t.bodyMedium)),
-                          Text('${(ch.share * 100).round()}%', style: t.titleSmall),
-                        ]),
-                        const SizedBox(height: Space.xs),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(Radii.pill),
-                          child: LinearProgressIndicator(
-                            value: ch.share,
-                            minHeight: 6,
-                            color: context.status.warning,
-                            backgroundColor: c.surfaceContainerHighest,
-                          ),
-                        ),
-                      ]),
-                    ),
-                  ),
-                const SizedBox(height: Space.sm),
-                Text('Share of ${s.name} questions in the banks and the 2024 paper that come from each chapter.',
-                    style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
-              ]),
-            ),
-          ),
+        const SizedBox(height: Space.md),
+        PracticeCard(scope: PracticeScope.subject(s.name)),
+        if (chapters.isNotEmpty) ...[
+          SectionHeader('Read & practise by chapter · ${chapters.length}'),
+          ListCard(children: [for (final ch in chapters) _ChapterRow(chapter: ch)]),
+          const SizedBox(height: Space.xs),
+          Text('"Most asked" = share of past ${s.name} questions from that chapter.',
+              style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
         ],
-        SectionHeader('All chapters (${chapters.length})'),
-        if (chapters.isEmpty)
-          const EmptyState(
-              icon: Icons.menu_book_outlined,
-              title: 'No précis chapter',
-              message: 'This subject is not in the SD/SW précis. Practise with the question bank.')
-        else
-          ListCard(children: [
-            for (final ch in chapters)
-              ListTile(
-                leading: SizedBox(width: 56, child: Text(ch.code, style: t.labelMedium?.copyWith(color: c.primary))),
-                title: Text(ch.title),
-                trailing: topCodes.contains(ch.code)
-                    ? Chip(
-                        label: const Text('Asked often'),
-                        visualDensity: VisualDensity.compact,
-                        backgroundColor: c.tertiaryContainer,
-                        labelStyle: t.labelSmall?.copyWith(color: c.onTertiaryContainer),
-                      )
-                    : const Icon(Icons.chevron_right),
-                onTap: () => context.push(Routes.chapter(ch.code)),
-              ),
-          ]),
       ]),
+    );
+  }
+}
+
+/// A précis chapter in a subject, with how often it is asked.
+class PrecisChapterRef {
+  const PrecisChapterRef(this.code, this.title, this.share);
+  final String code, title;
+  final double share;
+}
+
+/// The Oct 2025 précis chapters for a subject, most asked first, then in
+/// book order. Shares come from the exam analysis, matched by title.
+List<PrecisChapterRef> precisChaptersFor(SubjectInsight s) {
+  Set<String> words(String x) =>
+      x.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length > 2 && !const {'and', 'the', 'its', 'with'}.contains(w)).toSet();
+  final out = <PrecisChapterRef>[];
+  for (final e in precisChapterTitles.entries) {
+    if (subjectForLabel(e.key) != s.name) continue;
+    final w = words(e.value);
+    var share = 0.0;
+    for (final top in s.topChapters) {
+      final tw = words(top.title);
+      if (w.isEmpty || tw.isEmpty) continue;
+      final overlap = w.intersection(tw).length / tw.length;
+      if (overlap >= 0.6 && top.share > share) share = top.share;
+    }
+    out.add(PrecisChapterRef(e.key, e.value, share));
+  }
+  final order = {for (final (i, ch) in out.indexed) ch.code: i};
+  return out..sort((a, b) => a.share == b.share ? order[a.code]!.compareTo(order[b.code]!) : b.share.compareTo(a.share));
+}
+
+class _ChapterRow extends ConsumerWidget {
+  const _ChapterRow({required this.chapter});
+  final PrecisChapterRef chapter;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final stats = ref.watch(practiceStatsProvider(PracticeScope.chapter(chapter.code).key));
+    final studied = ref.watch(studiedChaptersProvider).any((id) => id.endsWith('|${chapter.code}'));
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: Space.md),
+      leading: Container(
+        width: 52,
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(color: c.primaryContainer, borderRadius: BorderRadius.circular(Radii.sm)),
+        child: Text(chapter.code, textAlign: TextAlign.center,
+            style: t.labelMedium?.copyWith(color: c.onPrimaryContainer, fontWeight: FontWeight.w700)),
+      ),
+      title: Text(chapter.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text([
+        if (chapter.share > 0) 'Most asked · ${(chapter.share * 100).round()}%',
+        if (studied) 'Studied',
+        if (stats.total > 0) '${stats.done}/${stats.total} practised',
+      ].join(' · ')),
+      trailing: stats.total == 0 ? const Icon(Icons.chevron_right) : ProgressRing(stats: stats, size: 34, stroke: 4, showPercent: false),
+      onTap: () => context.push(Routes.chapter(chapter.code)),
     );
   }
 }
@@ -421,9 +433,9 @@ class ChapterScreen extends ConsumerWidget {
               title: Text(questions == 0 ? 'No questions for $code yet' : 'Practise $questions question${questions == 1 ? '' : 's'} from $code'),
               subtitle: Text(questions == 0
                   ? 'This chapter has no précis questions yet.'
-                  : 'Quick, untimed check of what you just read.'),
+                  : 'Untimed, every question, answer shown after each.'),
               trailing: questions == 0 ? null : const Icon(Icons.play_arrow),
-              onTap: questions == 0 ? null : () => context.push(Routes.quiz('chapter:$code')),
+              onTap: questions == 0 ? null : () => context.push(Routes.practice('chapter:$code')),
             ),
             SwitchListTile(
               secondary: Icon(studied ? Icons.check_circle : Icons.radio_button_unchecked,

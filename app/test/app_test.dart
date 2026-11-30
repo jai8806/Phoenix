@@ -200,13 +200,13 @@ void main() {
     Future<void> scrollTo(Finder f) => tester.scrollUntilVisible(f, 300,
         scrollable: find.descendant(of: find.byType(LearnScreen), matching: find.byType(Scrollable)).first);
 
-    // A senior-division cadet starts on the official SD/SW list.
-    await scrollTo(find.text('Special Subject (Army) SD/SW · DGNCC Précis'));
+    // The syllabus is under More -> Syllabus; a senior-division cadet starts on the SD/SW list.
+    await scrollTo(find.text('Syllabus'));
+    await tester.tap(find.text('Syllabus'));
+    await tester.pumpAndSettle();
     expect(find.text('Special Subject (Army) SD/SW · DGNCC Précis'), findsOneWidget);
-    await scrollTo(find.text('Junior (JD/JW)'));
     await tester.tap(find.text('Junior (JD/JW)'));
     await tester.pumpAndSettle();
-    await scrollTo(find.text('Map Reading'));
     expect(find.text('Special Subject (Army) JD/JW · DGNCC Précis 2025'), findsOneWidget);
     expect(find.text('10 subjects · 27 periods'), findsOneWidget);
   });
@@ -218,12 +218,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('350'), findsOneWidget); // exam hero: marks
     expect(find.text('Personality Development'), findsOneWidget); // heaviest common subject
-    await tester.tap(find.text('Special · 110'));
+    await tester.tap(find.text('Special (Army)'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Map Reading').first);
     await tester.pumpAndSettle();
-    expect(find.text('Most asked chapters'.toUpperCase()), findsOneWidget);
-    expect(find.text('24'), findsOneWidget); // marks tile
+    expect(find.text('24 marks'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Most asked · 21%'), 300, scrollable: find.byType(Scrollable).first);
+    // Most asked first: MR II (Topographical forms) leads the Oct 2025 précis chapters.
+    expect(find.text('Topographical Forms and Technical Terms'), findsOneWidget);
+    expect(find.text('Most asked · 21%'), findsOneWidget);
+    expect(find.text('MR II'), findsOneWidget);
   });
 
   testWidgets('study plan: set an exam date, get today\'s tasks, tick one off', (tester) async {

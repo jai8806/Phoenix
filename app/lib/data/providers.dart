@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -884,3 +885,41 @@ final myAttendanceProvider = FutureProvider.autoDispose<List<(CalendarEvent, Mar
     return const []; // setup 53 not run yet, or not on the unit's records
   }
 });
+
+// ---------------------------------------------------------------------------
+// Practice progress (on this device)
+// ---------------------------------------------------------------------------
+
+/// Question id -> whether the cadet's latest answer was right. Kept on the
+/// device, so a subject can be finished over several sittings.
+final practiceProgressProvider =
+    NotifierProvider<PracticeProgressController, Map<String, bool>>(PracticeProgressController.new);
+
+class PracticeProgressController extends Notifier<Map<String, bool>> {
+  static const _key = 'practice_progress_v1';
+
+  @override
+  Map<String, bool> build() {
+    final raw = ref.read(sharedPreferencesProvider)?.getString(_key);
+    if (raw == null) return const {};
+    try {
+      return {for (final e in (jsonDecode(raw) as Map).entries) e.key as String: e.value as bool};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  void _save() => ref.read(sharedPreferencesProvider)?.setString(_key, jsonEncode(state));
+
+  void record(String questionId, bool right) {
+    state = {...state, questionId: right};
+    _save();
+  }
+
+  /// Start a set again: forget these questions.
+  void reset(Iterable<String> questionIds) {
+    final drop = questionIds.toSet();
+    state = {for (final e in state.entries) if (!drop.contains(e.key)) e.key: e.value};
+    _save();
+  }
+}

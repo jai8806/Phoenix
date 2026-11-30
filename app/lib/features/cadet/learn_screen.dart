@@ -13,8 +13,11 @@ import '../../data/models/test.dart';
 import '../../data/models/user.dart';
 import '../../data/providers.dart';
 import '../../data/syllabus/syllabus.dart';
+import '../../domain/practice.dart';
+import '../../domain/subject_map.dart';
 import '../shared/visual_notes.dart';
 import '../shared/widgets.dart';
+import 'practice_widgets.dart';
 import 'study_screens.dart';
 
 class LearnScreen extends ConsumerStatefulWidget {
@@ -25,26 +28,26 @@ class LearnScreen extends ConsumerStatefulWidget {
 }
 
 class _LearnScreenState extends ConsumerState<LearnScreen> {
-  SyllabusLevel? _level;
   ExamPaper _paper = ExamPaper.common;
 
   @override
   Widget build(BuildContext context) {
-    final user = ref.watch(authControllerProvider);
-    final level = _level ?? SyllabusLevel.of(user?.division);
-    final wing = user?.wing ?? Wing.army;
     final now = ref.watch(clockProvider)();
     // Drafts never reach cadets (the server hides them); belt and braces.
     final tests = ref.watch(testsProvider).where((t) => !t.isDraft).toList();
     final track = ref.watch(certTrackProvider);
     final insights = insightsFor(track);
-    final plan = ref.watch(studyPlanProvider);
-    final exam = ref.watch(examDateProvider);
     final bank = ref.watch(questionBankProvider);
+    final progress = ref.watch(practiceProgressProvider);
     final t = Theme.of(context).textTheme;
     final c = Theme.of(context).colorScheme;
     final ranked = insights.ranked(_paper);
-    final todayPlan = plan == null || plan.isEmpty ? null : plan.days.first;
+    final done = bank.where((q) => progress.containsKey(q.id)).length;
+    final topics = [
+      for (final name in moreTopicNames)
+        if (ref.watch(practiceStatsProvider(PracticeScope.topic(name).key)).total > 0) name,
+    ];
+    void push(Widget w) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => w));
 
     return Scaffold(
       appBar: AppBar(title: const Text('Learn')),
@@ -54,63 +57,43 @@ class _LearnScreenState extends ConsumerState<LearnScreen> {
           selected: {track},
           onSelectionChanged: (s) => ref.read(certTrackProvider.notifier).set(s.first),
         ),
-        const SizedBox(height: Space.lg),
-        _ExamHero(insights: insights, track: track),
-        const SectionHeader('Where the marks are'),
+        const SizedBox(height: Space.md),
+        _ExamHero(insights: insights, track: track, done: done, total: bank.length),
+        const SizedBox(height: Space.md),
+        Row(children: [
+          _QuickButton(icon: Icons.bolt, label: 'Quick 10', onTap: () => context.push(Routes.quiz('practice'))),
+          _QuickButton(
+            icon: Icons.timer_outlined,
+            label: 'Full mock',
+            onTap: bank.length < 40 ? null : () => context.push(Routes.quiz('mock')),
+          ),
+          _QuickButton(icon: Icons.event_note_outlined, label: 'Study plan', onTap: () => context.push(Routes.plan)),
+          _QuickButton(icon: Icons.insights_outlined, label: 'Progress', onTap: () => context.push(Routes.progress)),
+        ]),
+        SectionHeader('Subjects · ${insights.marksFor(_paper)} marks'),
         SegmentedButton<ExamPaper>(
           segments: [
             for (final p in ExamPaper.values)
-              ButtonSegment(value: p, label: Text('${p == ExamPaper.common ? 'Common' : 'Special'} · ${insights.marksFor(p)}')),
+              ButtonSegment(value: p, label: Text(p == ExamPaper.common ? 'Common' : 'Special (Army)')),
           ],
           selected: {_paper},
           onSelectionChanged: (s) => setState(() => _paper = s.first),
         ),
-        const SizedBox(height: Space.sm),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.md, Space.md),
-            child: Column(children: [
-              for (final s in ranked)
-                WeightRow(
-                  subject: s,
-                  maxMarks: ranked.first.marks,
-                  totalMarks: insights.totalMarks,
-                  onTap: () => context.push(Routes.subject(s.name)),
-                ),
-              const SizedBox(height: Space.sm),
-              Text(
-                'Tap a subject for its most-asked chapters. Based on ${insights.questionsAnalysed} questions '
-                'from the question banks and the 2024 paper; the 2026 papers use the same marks per subject.',
-                style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
-              ),
-            ]),
-          ),
-        ),
-        const SectionHeader('Plan and revise'),
-        ListCard(children: [
-          ListTile(
-            leading: const Icon(Icons.event_note_outlined),
-            title: const Text('Your study plan'),
-            subtitle: Text(exam == null
-                ? 'Set your exam date to get a day-by-day plan'
-                : todayPlan == null
-                    ? 'Exam date has passed: set the next one'
-                    : 'Today: ${todayPlan.items.length} task${todayPlan.items.length == 1 ? '' : 's'} · '
-                        '${exam.difference(DateTime(now.year, now.month, now.day)).inDays} days to go'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(Routes.plan),
-          ),
-          ListTile(
-            leading: const Icon(Icons.lightbulb_outline),
-            title: const Text('How to revise'),
-            subtitle: const Text('Six habits that move your score'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => showRevisionTips(context),
-          ),
-        ]),
+        const SizedBox(height: Space.md),
+        TileGrid(minTileWidth: 160, children: [for (final s in ranked) _SubjectTile(subject: s)]),
+        if (topics.isNotEmpty) ...[
+          SectionHeader('More from the précis'),
+          Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
+            for (final name in topics) _TopicChip(name: name),
+          ]),
+        ],
+        if (tests.isNotEmpty) ...[
+          const SectionHeader('Tests from your unit'),
+          ListCard(children: [for (final test in tests) _TestTile(test: test, now: now)]),
+        ],
         SectionHeader('Picture notes · ${visualNotes.length}'),
         SizedBox(
-          height: 210,
+          height: 190,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: visualNotes.length,
@@ -118,50 +101,164 @@ class _LearnScreenState extends ConsumerState<LearnScreen> {
             itemBuilder: (_, i) => VisualNoteThumb(visualNotes[i]),
           ),
         ),
-        const SizedBox(height: Space.xs),
-        Text('Ranks, the three norths, grid references, formations, GRIT, knots, CPR… Tap one to study it full-screen.',
-            style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
-        const SectionHeader('Practice'),
+        const SectionHeader('More'),
         ListCard(children: [
           ListTile(
-            leading: const Icon(Icons.bolt_outlined),
-            title: const Text('Quick practice'),
-            subtitle: const Text('10 questions, mixed subjects'),
-            trailing: const Icon(Icons.play_arrow),
-            onTap: () => context.push(Routes.quiz('practice')),
+            leading: Icon(Icons.auto_stories, color: c.primary),
+            title: const Text('Read the précis'),
+            subtitle: const Text('Army SD/SW books, chapter by chapter'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => push(const _PrecisBooksPage()),
           ),
           ListTile(
-            leading: const Icon(Icons.timer_outlined),
-            title: Text('Full ${insights.totalMarks}-mark mock'),
-            subtitle: Text(bank.length < 40
-                ? 'Unlocks when your unit has approved more questions (${bank.length} so far)'
-                : '${insights.questionCount} questions in the exam pattern · ${insights.durationMinutes ~/ 60} h'),
-            trailing: const Icon(Icons.play_arrow),
-            enabled: bank.length >= 40,
-            onTap: () => context.push(Routes.quiz('mock')),
+            leading: Icon(Icons.folder_shared_outlined, color: c.primary),
+            title: const Text('Study library'),
+            subtitle: const Text('Précis, past papers, banks and notes in Drive'),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => StudyLibraryCard.open(context),
+          ),
+          ListTile(
+            leading: Icon(Icons.list_alt, color: c.primary),
+            title: const Text('Syllabus'),
+            subtitle: const Text('Every subject and chapter, with periods'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => push(const _SyllabusPage()),
+          ),
+          ListTile(
+            leading: Icon(Icons.lightbulb_outline, color: c.primary),
+            title: const Text('How to revise'),
+            subtitle: Text('Six habits that move your score', style: t.bodySmall),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showRevisionTips(context),
           ),
         ]),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.insights_outlined),
-            title: const Text('My progress'),
-            subtitle: const Text('Scores over time, weak subjects, would you pass today'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(Routes.progress),
+      ]),
+    );
+  }
+}
+
+class _QuickButton extends StatelessWidget {
+  const _QuickButton({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final on = onTap != null;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.xs / 2),
+        child: Material(
+          color: c.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(Radii.md),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(Radii.md),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.md),
+              child: Column(children: [
+                Icon(icon, color: on ? c.primary : c.onSurfaceVariant.withValues(alpha: 0.5)),
+                const SizedBox(height: Space.xs),
+                Text(label, style: t.labelMedium?.copyWith(color: on ? null : c.onSurfaceVariant.withValues(alpha: 0.5))),
+              ]),
+            ),
           ),
         ),
-        const SectionHeader('Tests from your unit'),
-        if (tests.isEmpty)
-          const EmptyState(icon: Icons.quiz_outlined, title: 'No tests yet',
-              message: 'Tests your CSUO / SUO or senior cadets host will appear here. Meanwhile, use Quick practice.')
-        else
-          ListCard(children: [
-            for (final test in tests) _TestTile(test: test, now: now),
+      ),
+    );
+  }
+}
+
+/// A subject: its marks and how much of its question set is done.
+class _SubjectTile extends ConsumerWidget {
+  const _SubjectTile({required this.subject});
+  final SubjectInsight subject;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final stats = ref.watch(practiceStatsProvider(PracticeScope.subject(subject.name).key));
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push(Routes.subject(subject.name)),
+        child: Padding(
+          padding: const EdgeInsets.all(Space.md),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(subjectIcon(subject.name), color: c.primary),
+              const Spacer(),
+              if (stats.total > 0) ProgressRing(stats: stats, size: 38, stroke: 4),
+            ]),
+            const SizedBox(height: Space.sm),
+            SizedBox(
+              height: 40,
+              child: Text(subject.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.titleSmall?.copyWith(height: 1.25)),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              stats.total == 0
+                  ? '${subject.marks} marks'
+                  : stats.complete
+                      ? '${subject.marks} marks · all ${stats.total} done'
+                      : '${subject.marks} marks · ${stats.done}/${stats.total} Qs',
+              style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
+            ),
           ]),
-        const _PrecisBooks(),
-        const SectionHeader('Study library'),
-        const StudyLibraryCard(),
-        SectionHeader('Study material · ${wing.label}'),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopicChip extends ConsumerWidget {
+  const _TopicChip({required this.name});
+  final String name;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(practiceStatsProvider(PracticeScope.topic(name).key));
+    return ActionChip(
+      avatar: stats.complete ? const Icon(Icons.check_circle, size: 18) : null,
+      label: Text('$name · ${stats.done}/${stats.total}'),
+      onPressed: () => context.push(Routes.practice(PracticeScope.topic(name).key)),
+    );
+  }
+}
+
+class _PrecisBooksPage extends StatelessWidget {
+  const _PrecisBooksPage();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Read the précis')),
+        body: const PageBody(children: [_PrecisBooks()]),
+      );
+}
+
+class _SyllabusPage extends ConsumerStatefulWidget {
+  const _SyllabusPage();
+
+  @override
+  ConsumerState<_SyllabusPage> createState() => _SyllabusPageState();
+}
+
+class _SyllabusPageState extends ConsumerState<_SyllabusPage> {
+  SyllabusLevel? _level;
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(authControllerProvider);
+    final level = _level ?? SyllabusLevel.of(user?.division);
+    final wing = user?.wing ?? Wing.army;
+    return Scaffold(
+      appBar: AppBar(title: Text('Syllabus · ${wing.label}')),
+      body: PageBody(children: [
         SegmentedButton<SyllabusLevel>(
           segments: [for (final l in SyllabusLevel.values) ButtonSegment(value: l, label: Text(l.label))],
           selected: {level},
@@ -177,10 +274,11 @@ class _LearnScreenState extends ConsumerState<LearnScreen> {
 }
 
 class _ExamHero extends StatelessWidget {
-  const _ExamHero({required this.insights, required this.track});
+  const _ExamHero({required this.insights, required this.track, required this.done, required this.total});
 
   final ExamInsights insights;
   final CertTrack track;
+  final int done, total;
 
   @override
   Widget build(BuildContext context) {
@@ -198,23 +296,34 @@ class _ExamHero extends StatelessWidget {
       color: c.primary,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
       child: Padding(
-        padding: const EdgeInsets.all(Space.xl),
+        padding: const EdgeInsets.all(Space.lg),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${track.label.toUpperCase()} · WRITTEN EXAM',
               style: t.labelMedium?.copyWith(color: on.withValues(alpha: 0.8), letterSpacing: 1.2)),
-          const SizedBox(height: Space.lg),
+          const SizedBox(height: Space.md),
           Row(children: [
             fact('${insights.totalMarks}', 'marks'),
             fact('${insights.questionCount}', 'questions'),
             fact('${insights.durationMinutes ~/ 60} h', 'time'),
           ]),
-          const SizedBox(height: Space.lg),
+          const SizedBox(height: Space.sm),
           Text('Pass: ${insights.passRule} · +2 per right answer'
               '${insights.negativeMarks > 0 ? ', −${insights.negativeMarks} per wrong' : ''}',
               style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.85))),
-          if (insights.negativeNote.contains('assumed'))
-            Text(insights.negativeNote, style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.65))),
-          Text(insights.source, style: t.bodySmall?.copyWith(color: on.withValues(alpha: 0.65))),
+          if (total > 0) ...[
+            const SizedBox(height: Space.md),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(Radii.pill),
+              child: LinearProgressIndicator(
+                value: done / total,
+                minHeight: 6,
+                color: on,
+                backgroundColor: on.withValues(alpha: 0.2),
+              ),
+            ),
+            const SizedBox(height: Space.xs),
+            Text('You have practised $done of $total questions', style: t.labelMedium?.copyWith(color: on)),
+          ],
         ]),
       ),
     );
@@ -368,6 +477,8 @@ class StudyLibraryCard extends StatelessWidget {
     (Icons.quiz_outlined, 'Question banks', 'Common, Army special, OMR book'),
     (Icons.sticky_note_2_outlined, 'Notes', 'First aid, health, map reading, weapon training'),
   ];
+
+  static Future<void> open(BuildContext context) => const StudyLibraryCard()._open(context);
 
   Future<void> _open(BuildContext context) async {
     final ok = await launchUrl(Uri.parse(Env.studyLibraryUrl), mode: LaunchMode.externalApplication);
