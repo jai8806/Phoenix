@@ -21,7 +21,8 @@ enum EventKind {
   camp('Camp'),
   exam('Exam'),
   test('Test'),
-  event('Event');
+  event('Event'),
+  training('Training session');
 
   const EventKind(this.label);
   final String label;
@@ -38,6 +39,8 @@ class CalendarEvent {
     this.details,
     this.needsResponse = false,
     this.respondBy,
+    this.trainingType,
+    this.forYears,
   });
 
   final String id;
@@ -55,6 +58,23 @@ class CalendarEvent {
 
   /// Replies close then; null means when the event starts.
   final DateTime? respondBy;
+
+  /// For training sessions: "Strength training", "IDSSC training"...
+  final String? trainingType;
+
+  /// The NCC years (1-3) this is for; null or empty means everyone.
+  final List<int>? forYears;
+
+  bool get forAllYears => forYears == null || forYears!.isEmpty || forYears!.length >= 3;
+  bool isForYear(int year) => forAllYears || forYears!.contains(year);
+
+  /// "All years", "1st years", "2nd & 3rd years".
+  String get yearsLabel {
+    if (forAllYears) return 'All years';
+    const n = {1: '1st', 2: '2nd', 3: '3rd'};
+    final ys = [...forYears!]..sort();
+    return '${ys.map((y) => n[y]).join(' & ')} years';
+  }
 
   DateTime get repliesCloseAt => respondBy ?? startsAt;
   bool repliesOpen(DateTime now) => needsResponse && now.isBefore(repliesCloseAt);

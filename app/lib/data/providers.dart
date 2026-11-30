@@ -8,6 +8,7 @@ import '../domain/diary_stats.dart';
 import '../domain/eligibility.dart';
 import '../domain/hosted_tests.dart';
 import '../domain/omr/progress.dart';
+import '../domain/parade_state.dart' show Mark;
 import 'auth_repository.dart';
 import 'demo/demo_data.dart';
 import 'models/cadet_record.dart';
@@ -856,3 +857,30 @@ class CadetRecordsController extends Notifier<AsyncValue<List<CadetRecord>>> {
     state = AsyncData([for (final c in state.value ?? const <CadetRecord>[]) if (c.id != id) c]);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Training sessions and attendance monitoring
+// ---------------------------------------------------------------------------
+
+/// The unit's cadets on record (name, rank, regimental no, wing, year only).
+final unitCadetListProvider = FutureProvider.autoDispose<List<CadetRecord>>((ref) async {
+  final repo = ref.watch(unitRepositoryProvider);
+  return repo == null ? const [] : repo.unitCadetList();
+});
+
+/// Every attendance mark in the unit: event id -> cadet record id -> mark.
+final allAttendanceProvider = FutureProvider.autoDispose<Map<String, Map<String, Mark>>>((ref) async {
+  final repo = ref.watch(unitRepositoryProvider);
+  return repo == null ? const {} : repo.allAttendance();
+});
+
+/// The signed-in cadet's own attendance marks, newest first.
+final myAttendanceProvider = FutureProvider.autoDispose<List<(CalendarEvent, Mark)>>((ref) async {
+  final repo = ref.watch(unitRepositoryProvider);
+  if (repo == null) return const [];
+  try {
+    return await repo.myAttendance();
+  } catch (_) {
+    return const []; // setup 53 not run yet, or not on the unit's records
+  }
+});

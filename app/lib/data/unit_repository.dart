@@ -95,6 +95,12 @@ abstract interface class UnitRepository {
   Future<Map<String, Mark>> attendanceMarks(String eventId);
   Future<void> saveAttendance(String eventId, Map<String, Mark> marks);
 
+  /// Every attendance mark in the unit: event id -> cadet record id -> mark.
+  Future<Map<String, Map<String, Mark>>> allAttendance();
+
+  /// The signed-in cadet's own marks, newest first (matched by regimental number).
+  Future<List<(CalendarEvent, Mark)>> myAttendance();
+
   // Anonymous queries -------------------------------------------------------
   /// Sends a query; nothing that names the asker is stored.
   Future<void> askQuery(String token, {required String subject, required String body, required QueryCategory category, required bool toAllSeniors});
@@ -220,6 +226,8 @@ class SupabaseUnitRepository implements UnitRepository {
           'details': e.details,
           'needs_response': e.needsResponse,
           'respond_by': e.respondBy?.toUtc().toIso8601String(),
+          if (e.trainingType != null) 'training_type': e.trainingType,
+          if (!e.forAllYears) 'for_years': e.forYears,
         });
       }, 'add the event');
 
@@ -534,6 +542,44 @@ class SupabaseUnitRepository implements UnitRepository {
       }, 'save the attendance');
 
   @override
+  Future<Map<String, Map<String, Mark>>> allAttendance() => _guard(() async {
+        final out = <String, Map<String, Mark>>{};
+        const page = 1000;
+        for (var from = 0;; from += page) {
+          final rows = await _client
+              .from('attendance_marks')
+              .select('event_id, record_id, status')
+              .order('event_id')
+              .order('record_id')
+              .range(from, from + page - 1);
+          for (final r in rows) {
+            out.putIfAbsent(r['event_id'] as String, () => {})[r['record_id'] as String] =
+                Mark.values.byName(r['status'] as String);
+          }
+          if (rows.length < page) break;
+        }
+        return out;
+      }, 'load the attendance');
+
+  @override
+  Future<List<(CalendarEvent, Mark)>> myAttendance() => _guard(() async {
+        final rows = await _client.rpc('my_attendance') as List;
+        return [
+          for (final r in rows)
+            (
+              CalendarEvent(
+                id: r['event_id'] as String,
+                title: r['title'] as String,
+                kind: EventKind.values.firstWhere((k) => k.name == r['kind'], orElse: () => EventKind.event),
+                startsAt: _time(r['starts_at']),
+                trainingType: r['training_type'] as String?,
+              ),
+              Mark.values.byName(r['status'] as String),
+            ),
+        ];
+      }, 'load your attendance');
+
+  @override
   Future<void> askQuery(String token, {required String subject, required String body, required QueryCategory category, required bool toAllSeniors}) =>
       _rpcGuard(() => _client.rpc('ask_query', params: {
             'token': token,
@@ -796,6 +842,8 @@ CalendarEvent eventFromRow(Map<String, dynamic> r) => CalendarEvent(
       details: r['details'] as String?,
       needsResponse: r['needs_response'] as bool? ?? false,
       respondBy: r['respond_by'] == null ? null : _time(r['respond_by']),
+      trainingType: r['training_type'] as String?,
+      forYears: (r['for_years'] as List?)?.map((y) => (y as num).toInt()).toList(),
     );
 
 const _sessionDb = {

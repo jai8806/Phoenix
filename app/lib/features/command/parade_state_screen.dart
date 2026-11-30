@@ -11,6 +11,7 @@ import '../../data/models/comms.dart';
 import '../../data/providers.dart';
 import '../../data/unit_repository.dart';
 import '../../domain/parade_state.dart';
+import '../../domain/training.dart';
 import '../shared/event_screen.dart';
 import '../shared/widgets.dart';
 import 'nominal_roll_screen.dart';
@@ -69,7 +70,12 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
     final repo = ref.read(unitRepositoryProvider);
     if (repo == null) return setState(() => _cadets = const []);
     try {
-      final cadets = await repo.unitCadetList();
+      final e = widget.event;
+      // A session for some years lists only those cadets.
+      final cadets = [
+        for (final c in await repo.unitCadetList())
+          if (e.forAllYears || e.isForYear(c.nccYear(e.startsAt).clamp(1, 3))) c,
+      ];
       final saved = await repo.attendanceMarks(widget.event.id);
       final marks = <String, Mark>{...saved};
       String? note;
@@ -140,11 +146,15 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
       date: date,
       paradeNo: _paradeNo.text,
       time: _time.text,
-      occasion: widget.event.kind == EventKind.parade ? null : widget.event.title,
+      occasion: widget.event.kind == EventKind.parade || _training ? null : widget.event.title,
       withNames: _withNames,
       style: _style,
+      heading: _training ? sessionLabel(widget.event) : 'Parade state',
+      forWhom: widget.event.forAllYears ? null : widget.event.yearsLabel,
     );
   }
+
+  bool get _training => widget.event.kind == EventKind.training;
 
   Future<void> _send({required bool share}) async {
     if (!await _save()) return;
@@ -158,7 +168,7 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('Parade state copied. Paste it in the ANO\'s WhatsApp chat.')));
+          ..showSnackBar(SnackBar(content: Text('${_training ? 'Attendance' : 'Parade state'} copied. Paste it in the ANO\'s WhatsApp chat.')));
       }
     }
   }
@@ -186,6 +196,8 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
       const roman = {1: 'I', 2: 'II', 3: 'III'};
       body = ListView(padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.xl), children: [
         Text('${e.title} · ${DateFormat('EEE d MMM yyyy').format(day)}', style: t.titleMedium),
+        if (!e.forAllYears)
+          Text('For ${e.yearsLabel} only', style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
         const SizedBox(height: Space.sm),
         _Summary(state: s),
         if (_prefillNote != null) ...[
@@ -206,7 +218,7 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
           OutlinedButton.icon(
             onPressed: () => setState(() {
               for (final x in cadets) {
-                if (_marks[x.id] != Mark.camp && _marks[x.id] != Mark.absent) _marks[x.id] = Mark.present;
+                if (!_marks.containsKey(x.id)) _marks[x.id] = Mark.present;
               }
               _dirty = true;
             }),
@@ -259,6 +271,7 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
                           ButtonSegment(value: Mark.present, label: Text('P')),
                           ButtonSegment(value: Mark.absent, label: Text('A')),
                           ButtonSegment(value: Mark.camp, label: Text('Camp')),
+                          ButtonSegment(value: Mark.excused, label: Text('Ex')),
                         ],
                         selected: {?_marks[x.id]},
                         onSelectionChanged: (sel) => sel.isEmpty ? null : _set(x.id, sel.first),
@@ -269,7 +282,8 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
             }(),
           ],
         const SizedBox(height: Space.md),
-        Text('Unmarked cadets count as absent. "Camp" = away at a camp: counted present, shown as +1.',
+        Text('Unmarked cadets count as absent. "Camp" = away at a camp: counted present, shown as +1. '
+            '"Ex" = excused (absent with permission): not counted against the cadet.',
             style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
       ]);
     }
@@ -301,7 +315,7 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Parade state'),
+          title: Text(_training ? 'Training attendance' : 'Parade state'),
           actions: [
             if (_dirty)
               TextButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
@@ -378,7 +392,8 @@ class _Summary extends StatelessWidget {
             ],
           ),
           const SizedBox(height: Space.sm),
-          Text('On ground ${s.total.ground} · In camp ${s.total.camp} · Present ${s.total.present} · Absent ${s.total.absent} · Strength ${s.strength}',
+          Text('On ground ${s.total.ground} · In camp ${s.total.camp} · Present ${s.total.present} · Absent ${s.total.absent}'
+              '${s.total.excused > 0 ? ' · Excused ${s.total.excused}' : ''} · Strength ${s.strength}',
               style: t.labelMedium, textAlign: TextAlign.center),
         ]),
       ),

@@ -166,6 +166,7 @@ IconData eventIcon(EventKind k) => switch (k) {
       EventKind.exam => Icons.school_outlined,
       EventKind.test => Icons.quiz_outlined,
       EventKind.event => Icons.event_outlined,
+      EventKind.training => Icons.fitness_center,
     };
 
 class EventTile extends ConsumerWidget {

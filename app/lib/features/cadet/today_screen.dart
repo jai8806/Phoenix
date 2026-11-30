@@ -7,6 +7,8 @@ import '../../core/router/app_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/providers.dart';
+import '../../domain/parade_state.dart' show Mark;
+import '../../domain/training.dart';
 import '../shared/event_screen.dart';
 import '../shared/update_banner.dart';
 import '../shared/widgets.dart';
@@ -50,7 +52,7 @@ class TodayScreen extends ConsumerWidget {
           const _ExamCountdownCard(),
           const SizedBox(height: Space.md),
           const _TodayPlanCard(),
-          const _EligibilityCard(),
+          const _MyAttendanceCard(),
           const SizedBox(height: Space.md),
           const _FallInCard(),
           SectionHeader('Coming up', action: 'Calendar', onAction: () => context.push(Routes.calendar)),
@@ -180,6 +182,78 @@ class _EligibilityCard extends ConsumerWidget {
               Expanded(child: Text(b, style: t.bodyMedium)),
             ]),
           ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// The cadet's real attendance at parades and training sessions, from the
+/// seniors' attendance. Falls back to the eligibility card when there is none.
+class _MyAttendanceCard extends ConsumerWidget {
+  const _MyAttendanceCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final marks = ref.watch(myAttendanceProvider).value ?? const [];
+    if (marks.isEmpty) return const _EligibilityCard();
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    var present = 0, excused = 0, missedInARow = 0;
+    var streakOpen = true;
+    for (final (_, m) in marks) {
+      // newest first
+      switch (m) {
+        case Mark.present || Mark.camp:
+          present++;
+          streakOpen = false;
+        case Mark.excused:
+          excused++;
+        case Mark.absent:
+          if (streakOpen) missedInARow++;
+      }
+    }
+    final counted = marks.length - excused;
+    final rate = counted == 0 ? 1.0 : present / counted;
+    final pct = (rate * 100).round();
+    final good = rate >= regularThreshold && missedInARow < missedStreakLimit;
+    final accent = good ? context.status.success : context.status.warning;
+    final (lastEvent, lastMark) = marks.first;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(Space.lg),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(good ? Icons.verified_outlined : Icons.warning_amber_rounded, color: accent),
+            const SizedBox(width: Space.sm),
+            Expanded(child: Text('Your attendance', style: t.titleSmall)),
+          ]),
+          const SizedBox(height: Space.md),
+          Row(children: [
+            Text('$pct% · $present of $counted sessions', style: t.bodyMedium),
+            const Spacer(),
+            Text('Needed ${(regularThreshold * 100).round()}%', style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+          ]),
+          const SizedBox(height: Space.sm),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.pill),
+            child: LinearProgressIndicator(
+              value: (rate / regularThreshold).clamp(0, 1),
+              minHeight: 8,
+              color: accent,
+              backgroundColor: c.surfaceContainerHighest,
+            ),
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            missedInARow >= missedStreakLimit
+                ? 'You have missed the last $missedInARow sessions. Attend the next one, or tell your seniors if you have a reason.'
+                : !good
+                    ? 'Below ${(regularThreshold * 100).round()}%: you need this for the B / C Certificate exam.'
+                    : 'Last: ${sessionLabel(lastEvent)} on ${DateFormat('d MMM').format(lastEvent.startsAt)} · '
+                        '${lastMark == Mark.absent ? 'absent' : lastMark == Mark.excused ? 'excused' : 'present'}',
+            style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
+          ),
         ]),
       ),
     );

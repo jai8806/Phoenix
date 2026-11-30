@@ -12,6 +12,7 @@ import '../../data/providers.dart';
 import '../shared/update_banner.dart';
 import '../shared/widgets.dart';
 import 'parade_state_screen.dart';
+import 'training_screens.dart';
 import 'nominal_roll_screen.dart';
 import '../../data/models/comms.dart';
 
@@ -160,6 +161,13 @@ class _QuickActions extends ConsumerWidget {
           onTap: () => _paradeState(context, ref),
         ),
         ActionTile(
+          icon: Icons.fitness_center,
+          label: 'Training session',
+          caption: 'Strength, IDSSC, RDC, TSC… by year',
+          color: c.primary,
+          onTap: () => startTrainingSession(context, ref),
+        ),
+        ActionTile(
           icon: Icons.how_to_reg_outlined,
           label: 'Roll-calls',
           caption: rollCalls == 0 ? 'Ask cadets to confirm an event' : '$rollCalls open for replies',
@@ -216,6 +224,20 @@ class _QuickActions extends ConsumerWidget {
         ),
       ]),
       group('Cadets', [
+        ActionTile(
+          icon: Icons.monitor_heart_outlined,
+          label: 'Attendance monitor',
+          caption: "Who isn't regular, % per cadet",
+          color: c.secondary,
+          onTap: () => push(const AttendanceMonitorScreen()),
+        ),
+        ActionTile(
+          icon: Icons.timeline,
+          label: 'Event timeline',
+          caption: 'Every parade, session and camp',
+          color: c.secondary,
+          onTap: () => push(const TimelineScreen()),
+        ),
         if (handlesQueries)
           ActionTile(
             icon: Icons.forum_outlined,

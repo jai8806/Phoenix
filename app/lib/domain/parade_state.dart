@@ -8,20 +8,25 @@ enum Mark {
   absent('A'),
 
   /// Away at a camp: counted as present, shown as "+1".
-  camp('Camp');
+  camp('Camp'),
+
+  /// Absent with permission: listed, but not counted against the cadet.
+  excused('Ex');
 
   const Mark(this.short);
   final String short;
 }
 
-/// One year-and-wing cell: on the ground, in camp, absent.
+/// One year-and-wing cell: on the ground, in camp, absent, excused.
 class StateCell {
-  int ground = 0, camp = 0, absent = 0;
+  int ground = 0, camp = 0, absent = 0, excused = 0;
   int get present => ground + camp;
+  int get strength => present + absent + excused;
   void add(StateCell o) {
     ground += o.ground;
     camp += o.camp;
     absent += o.absent;
+    excused += o.excused;
   }
 
   /// "09+1" when someone is in camp, as on the paper parade state.
@@ -54,7 +59,7 @@ class ParadeState {
   StateCell get total => StateCell()
     ..add(wing('SD'))
     ..add(wing('SW'));
-  int get strength => total.present + total.absent;
+  int get strength => total.strength;
 }
 
 /// Unmarked cadets count as absent.
@@ -72,6 +77,8 @@ ParadeState paradeState(List<CadetRecord> cadets, Map<String, Mark> marks, DateT
         cell.camp++;
       case Mark.absent:
         cell.absent++;
+      case Mark.excused:
+        cell.excused++;
     }
     names[m]!.add(c);
   }
@@ -104,18 +111,21 @@ String paradeStateText(
   String? occasion,
   bool withNames = true,
   StateStyle style = StateStyle.message,
+  String heading = 'Parade state',
+  String? forWhom,
 }) {
   final body = style == StateStyle.table
-      ? _tableText(s, institute: institute, date: date, paradeNo: paradeNo, time: time, occasion: occasion)
-      : _messageText(s, institute: institute, date: date, paradeNo: paradeNo, time: time, occasion: occasion);
+      ? _tableText(s, institute: institute, date: date, paradeNo: paradeNo, time: time, occasion: occasion, heading: heading, forWhom: forWhom)
+      : _messageText(s, institute: institute, date: date, paradeNo: paradeNo, time: time, occasion: occasion, heading: heading, forWhom: forWhom);
   return withNames ? '$body${_namesText(s, date)}' : body;
 }
 
 String _messageText(ParadeState s,
-    {required String institute, required DateTime date, String? paradeNo, String? time, String? occasion}) {
+    {required String institute, required DateTime date, String? paradeNo, String? time, String? occasion,
+    String heading = 'Parade state', String? forWhom}) {
   String part(String wing, StateCell c) {
     final present = c.camp > 0 ? '${_n(c.ground)} present + ${c.camp} in camp' : '${_n(c.ground)} present';
-    return '$wing: $present, ${_n(c.absent)} absent';
+    return '$wing: $present, ${_n(c.absent)} absent${c.excused > 0 ? ', ${c.excused} excused' : ''}';
   }
 
   final t = s.total;
@@ -126,29 +136,30 @@ String _messageText(ParadeState s,
   ].join(' · ');
   final b = StringBuffer()
     ..writeln('Jai Hind')
-    ..writeln('*Parade state · $institute*')
+    ..writeln('*$heading · $institute*')
     ..writeln(head);
+  if (forWhom != null && forWhom.trim().isNotEmpty) b.writeln('For: ${forWhom.trim()}');
   if (occasion != null && occasion.trim().isNotEmpty) b.writeln('Event: ${occasion.trim()}');
   for (final y in [1, 2, 3]) {
     final r = s.row(y);
-    if (r.present + r.absent == 0) continue;
+    if (r.strength == 0) continue;
     b
       ..writeln()
-      ..writeln('*${_yearName(y)}* (strength ${r.present + r.absent})')
+      ..writeln('*${_yearName(y)}* (strength ${r.strength})')
       ..writeln(part('SDs', s.cells[y]!['SD']!))
       ..writeln(part('SWs', s.cells[y]!['SW']!))
-      ..writeln('Present: ${r.present} of ${r.present + r.absent}');
+      ..writeln('Present: ${r.present} of ${r.strength}');
   }
   final sd = s.wing('SD'), sw = s.wing('SW');
   b
     ..writeln()
     ..writeln('*Overall*')
-    ..writeln('SDs present: ${sd.present} of ${sd.present + sd.absent}${sd.camp > 0 ? ' (${sd.camp} in camp)' : ''}')
-    ..writeln('SWs present: ${sw.present} of ${sw.present + sw.absent}${sw.camp > 0 ? ' (${sw.camp} in camp)' : ''}')
+    ..writeln('SDs present: ${sd.present} of ${sd.strength}${sd.camp > 0 ? ' (${sd.camp} in camp)' : ''}')
+    ..writeln('SWs present: ${sw.present} of ${sw.strength}${sw.camp > 0 ? ' (${sw.camp} in camp)' : ''}')
     ..writeln('On ground: ${t.ground}')
     ..writeln('In camp: ${t.camp}')
     ..writeln('*Total present: ${t.present} of ${s.strength}*')
-    ..write('*Absent: ${t.absent}*');
+    ..write('*Absent: ${t.absent}*${t.excused > 0 ? '\n*Excused: ${t.excused}*' : ''}');
   return b.toString();
 }
 
@@ -173,12 +184,14 @@ String _namesText(ParadeState s, DateTime date) {
   }
 
   list('Absent', s.names[Mark.absent]!);
+  list('Excused', s.names[Mark.excused]!);
   list('In camp', s.names[Mark.camp]!);
   return b.toString();
 }
 
 String _tableText(ParadeState s,
-    {required String institute, required DateTime date, String? paradeNo, String? time, String? occasion}) {
+    {required String institute, required DateTime date, String? paradeNo, String? time, String? occasion,
+    String heading = 'Parade state', String? forWhom}) {
   const roman = {1: 'I', 2: 'II', 3: 'III'};
   String cell(StateCell c) => '${c.presentText().padRight(4)} ${_n(c.absent)}';
   String line(String yr, StateCell sd, StateCell sw, StateCell tot) =>
@@ -190,6 +203,8 @@ String _tableText(ParadeState s,
     ..writeln('*TRG YEAR ${trainingYear(date)}*')
     ..writeln()
     ..writeln('Institute: $institute');
+  if (heading != 'Parade state') b.writeln('Session: $heading');
+  if (forWhom != null && forWhom.trim().isNotEmpty) b.writeln('For: ${forWhom.trim()}');
   if (occasion != null && occasion.trim().isNotEmpty) b.writeln('Event: ${occasion.trim()}');
   if (paradeNo != null && paradeNo.trim().isNotEmpty) b.writeln('Parade No: ${paradeNo.trim()}');
   b.writeln('Date: ${DateFormat('dd/MM/yyyy').format(date)}');
@@ -212,6 +227,6 @@ String _tableText(ParadeState s,
     ..writeln('In camp   : ${_n(t.camp)}')
     ..writeln('*Present  : ${_n(t.present)}*')
     ..writeln('*Absent   : ${_n(t.absent)}*')
-    ..write('Strength  : ${_n(s.strength)}');
+    ..write('${t.excused > 0 ? 'Excused   : ${_n(t.excused)}\n' : ''}Strength  : ${_n(s.strength)}');
   return b.toString();
 }

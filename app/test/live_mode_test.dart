@@ -222,6 +222,14 @@ class FakeUnitRepo implements UnitRepository {
   Future<void> saveAttendance(String eventId, Map<String, Mark> marks) async =>
       (marksByEvent[eventId] ??= {}).addAll(marks);
 
+  @override
+  Future<Map<String, Map<String, Mark>>> allAttendance() async =>
+      {for (final e in marksByEvent.entries) e.key: Map.of(e.value)};
+
+  List<(CalendarEvent, Mark)> myMarks = [];
+  @override
+  Future<List<(CalendarEvent, Mark)>> myAttendance() async => myMarks;
+
   // Anonymous queries: stored by ticket, never by person (like the server).
   final queriesByTicket = <String, AnonQuery>{};
   final queryLog = <String>[];
@@ -1296,6 +1304,70 @@ void main() {
     expect(repo.eventsList.single.kind, EventKind.parade);
     expect(repo.eventsList.single.startsAt, DateTime(2026, 11, 26, 7));
     expect(find.text('Copy for WhatsApp'), findsOneWidget);
+  });
+
+  testWidgets('training session: pick IDSSC for 2nd years, only 2nd years listed, WhatsApp report', (tester) async {
+    String? clip;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') clip = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final repo = FakeUnitRepo()
+      ..records.addAll([
+        CadetRecord(id: 'c1', data: const {'regt_no': 'KA2026SDIA9990001', 'name': 'FIRST YEAR', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}),
+        CadetRecord(id: 'c2', data: const {'regt_no': 'KA2025SDIA9990002', 'name': 'SECOND SD', 'wing': 'SD', 'enrol_year': 2025, 'rank': 'CDT'}),
+        CadetRecord(id: 'c3', data: const {'regt_no': 'KA2025SWIA9990003', 'name': 'SECOND SW', 'wing': 'SW', 'enrol_year': 2025, 'rank': 'CDT'}),
+      ]);
+    await pumpLive(tester, csuoUser, repo: repo, size: const Size(420, 2600));
+    await tester.tap(find.text('Training session'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'IDSSC training'));
+    await tester.tap(find.widgetWithText(FilterChip, '2nd years'));
+    await tester.pump();
+    await tester.tap(find.text('Take attendance'));
+    await tester.pumpAndSettle();
+    final ev = repo.eventsList.single;
+    expect((ev.kind, ev.trainingType), (EventKind.training, 'IDSSC training'));
+    expect(ev.forYears, [2]);
+    expect(find.text('Training attendance'), findsOneWidget);
+    expect(find.text('For 2nd years only'), findsOneWidget);
+    expect(find.text('FIRST YEAR'), findsNothing);
+    await tester.tap(find.descendant(of: find.widgetWithText(ListTile, 'SECOND SD'), matching: find.text('P')));
+    await tester.tap(find.descendant(of: find.widgetWithText(ListTile, 'SECOND SW'), matching: find.text('Ex')));
+    await tester.pump();
+    await tester.tap(find.text('Copy for WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(repo.marksByEvent[ev.id], {'c2': Mark.present, 'c3': Mark.excused});
+    expect(clip, startsWith('Jai Hind\n*IDSSC training · RVCE*'));
+    expect(clip, contains('For: 2nd years'));
+    expect(clip, contains('SWs: 00 present, 00 absent, 1 excused'));
+  });
+
+  testWidgets('attendance monitor: flags a cadet who missed the last 3, timeline shows turnout', (tester) async {
+    final repo = FakeUnitRepo()
+      ..records.addAll([
+        CadetRecord(id: 'c1', data: const {'regt_no': 'KA2026SDIA9990001', 'name': 'REGULAR CADET', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}),
+        CadetRecord(id: 'c2', data: const {'regt_no': 'KA2026SDIA9990002', 'name': 'MISSING CADET', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}),
+      ]);
+    for (var d = 20; d <= 22; d++) {
+      repo.eventsList.add(CalendarEvent(id: 's$d', title: 'Strength training', kind: EventKind.training,
+          startsAt: DateTime(2026, 11, d, 7), trainingType: 'Strength training'));
+      repo.marksByEvent['s$d'] = {'c1': Mark.present, 'c2': Mark.absent};
+    }
+    await pumpLive(tester, csuoUser, repo: repo, size: const Size(420, 2200));
+    await tester.tap(find.text('Attendance monitor'));
+    await tester.pumpAndSettle();
+    expect(find.text('NOT REGULAR (1)'), findsOneWidget);
+    expect(find.textContaining('missed last 3'), findsWidgets);
+    expect(find.text('MISSING CADET'), findsWidgets);
+    expect(find.text('Strength training'), findsWidgets);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Event timeline'));
+    await tester.pumpAndSettle();
+    expect(find.text('NOVEMBER 2026 · 3'), findsOneWidget);
+    expect(find.textContaining('1/2 present · 50%'), findsNWidgets(3));
   });
 
   group('row mapping', () {
