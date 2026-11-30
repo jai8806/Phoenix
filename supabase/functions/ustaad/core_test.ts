@@ -101,7 +101,7 @@ Deno.test("missing key is a configuration error; Gemini is the default", () => {
 
 Deno.test("checked facts go into the prompt ahead of the passages", () => {
   const prompt = buildUserPrompt("who is dg ncc", passages, ["**Lt Gen Virendra Vats** is DG NCC."]);
-  assert(prompt.startsWith("Checked facts:\n* **Lt Gen Virendra Vats** is DG NCC."));
+  assert(prompt.startsWith("Checked facts and evidence:\n* **Lt Gen Virendra Vats** is DG NCC."));
   assert(prompt.indexOf("Checked facts") < prompt.indexOf("Précis passages"));
 });
 
@@ -130,7 +130,8 @@ Deno.test("answer mode uses the answer prompt and keeps citations", async () => 
   const seen: any = {};
   const reply = { candidates: [{ content: { parts: [{ text: "The HQ is in **Rivertown** [1]." }] } }] };
   const out = await answerQuestion("Where is the HQ?", passages, gemini, fakeFetch(reply, 200, seen), [], "answer");
-  assertStringIncludes(seen.body.systemInstruction.parts[0].text, "Answer the cadet's question accurately");
+  assertStringIncludes(seen.body.systemInstruction.parts[0].text, "Work it out carefully");
+  assertEquals(seen.body.tools, [{ google_search: {} }]);
   assertEquals(out.sources.map((s) => s.n), [1]);
   assertEquals(out.general, false);
 });
@@ -148,4 +149,37 @@ Deno.test("answer mode may answer with no passages at all", async () => {
   const out = await answerQuestion("When is NCC Day?", [], gemini, fakeFetch(reply), [], "answer");
   assertEquals(out.covered, true);
   assert(ANSWER_PROMPT.includes("Never invent names"));
+});
+
+Deno.test("explain-simply mode never searches the web", async () => {
+  const seen: any = {};
+  const reply = { candidates: [{ content: { parts: [{ text: "Rivertown [1]." }] } }] };
+  await answerQuestion("Where is the HQ?", passages, gemini, fakeFetch(reply, 200, seen));
+  assertEquals(seen.body.tools, undefined);
+});
+
+Deno.test("when search is refused, it answers without search", async () => {
+  const bodies: any[] = [];
+  const fake = (async (_u: string | URL | Request, init?: RequestInit) => {
+    const b = JSON.parse(String(init?.body));
+    bodies.push(b);
+    if (b.tools) return new Response(JSON.stringify({ error: "search not allowed" }), { status: 400 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Rivertown [1]." }] } }] }));
+  }) as typeof fetch;
+  const out = await answerQuestion("Where is the HQ?", passages, gemini, fake, [], "answer");
+  assertEquals(bodies.length, 2);
+  assertEquals(out.answer, "Rivertown [1].");
+});
+
+Deno.test("web-checked answers are labelled and list the web pages", async () => {
+  const reply = {
+    candidates: [{
+      content: { parts: [{ text: "WEB: The ANO heads NCC in a college.\nPrécis says: companies are commanded by ANOs." }] },
+      groundingMetadata: { groundingChunks: [{ web: { uri: "https://indiancc.nic.in", title: "indiancc.nic.in" } }] },
+    }],
+  };
+  const out = await answerQuestion("Who heads NCC in a college?", passages, gemini, fakeFetch(reply), ["Question bank / past paper: x"], "answer");
+  assertEquals(out.general, true);
+  assert(out.answer.startsWith("The ANO heads NCC"));
+  assertEquals(out.sources, [{ n: 3, title: "indiancc.nic.in", heading: "https://indiancc.nic.in", pages: null }]);
 });

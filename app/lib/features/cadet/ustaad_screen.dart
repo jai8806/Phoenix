@@ -7,6 +7,7 @@ import '../../data/models/figure.dart';
 import '../../data/models/ustaad.dart';
 import '../../data/providers.dart';
 import '../../data/unit_repository.dart';
+import '../../domain/bank_answers.dart';
 import '../../domain/precis_search.dart';
 import '../../domain/quick_facts.dart';
 import '../shared/figures.dart';
@@ -104,19 +105,24 @@ class _UstaadScreenState extends ConsumerState<UstaadScreen> {
           _messages.add(_Message(precis.error ?? "Couldn't load the study material.", fromCadet: false, isError: true));
         case PrecisStatus.ready:
           final senior = ref.read(authControllerProvider)?.division?.isSenior ?? true;
-          final answer = askUstaad(question, precis.search!, preferSenior: senior);
+          final bank = ref.read(bankIndexProvider);
+          final answer = askUstaad(question, precis.search!, bank: bank, preferSenior: senior);
           final passages = precis.search!.retrieve(question, preferSenior: senior);
-          final useAi = ref.read(isLiveProvider) && answer.fact == null && passages.isNotEmpty;
+          // Offline first: a checked fact, a strong bank answer or clearly matching
+          // précis lines are answered on the phone. Only when Ustaad isn't sure
+          // (and is online) does the AI check the précis, the banks and the web.
+          final useAi = ref.read(isLiveProvider) && !answer.confident;
           if (useAi) {
             _messages.add(_Message('', fromCadet: false, question: question, answer: answer, aiPending: true));
-            _answerWithAi(_messages.length - 1, question, passages);
+            _answerWithAi(_messages.length - 1, question, passages, answer.evidence(bank.search(question, k: 3)));
+          } else if (answer.found) {
+            _messages.add(_Message('', fromCadet: false, question: question, answer: answer,
+                offlineNote: answer.confident ? null : 'Not sure: these are the closest lines in your précis. Go online for a checked answer.'));
           } else {
-            _messages.add(answer.found
-                ? _Message('', fromCadet: false, question: question, answer: answer)
-                : const _Message(
-                    "That isn't in your précis. Try the words the book uses, e.g. \"types of north\" or "
-                    '"judging distance".',
-                    fromCadet: false));
+            _messages.add(const _Message(
+                "That isn't in your précis or the question banks. Try the words the book uses, e.g. \"types of north\" or "
+                '"judging distance", or go online so Ustaad can check further.',
+                fromCadet: false));
           }
       }
     });
@@ -125,21 +131,30 @@ class _UstaadScreenState extends ConsumerState<UstaadScreen> {
 
   /// Ustaad's main answer: the AI reads the passages the phone found and
   /// writes the answer. Offline or on any failure, the précis lines stay.
-  Future<void> _answerWithAi(int index, String question, List<PrecisPassage> passages) async {
+  Future<void> _answerWithAi(int index, String question, List<PrecisPassage> passages, List<String> evidence) async {
     final repo = ref.read(unitRepositoryProvider);
     if (repo == null) return;
     try {
-      final reply = await repo.askUstaad(question, mode: 'answer', chunkIds: [for (final p in passages) p.id]);
+      final reply = await repo.askUstaad(question, mode: 'answer', chunkIds: [for (final p in passages) p.id], facts: evidence);
       if (!mounted || index >= _messages.length) return;
       setState(() => _messages[index] = reply.covered
           ? _messages[index].withAi(ai: reply)
-          : _messages[index].withAi(offlineNote: "Ustaad couldn't find a clear answer. These are the closest lines in your précis."));
+          : _offlineFallback(index, "Ustaad couldn't find a clear answer."));
     } catch (e) {
       if (!mounted || index >= _messages.length) return;
-      setState(() => _messages[index] = _messages[index].withAi(
-          offlineNote: e is UnitDataFailure ? '${e.message} Showing the matching lines from your précis.' : 'Offline: showing the matching lines from your précis.'));
+      setState(() => _messages[index] =
+          _offlineFallback(index, e is UnitDataFailure ? e.message : "Couldn't reach Ustaad online."));
     }
     _toBottom();
+  }
+
+  /// What to show when the AI couldn't help: the closest offline lines, or a plain "not covered".
+  _Message _offlineFallback(int index, String why) {
+    final m = _messages[index];
+    if (m.answer?.found ?? false) {
+      return m.withAi(offlineNote: '$why These are the closest lines in your précis.');
+    }
+    return _Message("That isn't in your précis or the question banks. $why", fromCadet: false);
   }
 
   Future<void> _explain(String question, UstaadAnswer answer) async {
@@ -152,7 +167,7 @@ class _UstaadScreenState extends ConsumerState<UstaadScreen> {
       final reply = await repo.askUstaad(
         question,
         chunkIds: [for (final p in answer.precis.passages) p.id],
-        facts: [if (answer.fact != null) answer.fact!.answer],
+        facts: answer.evidence([?answer.bank]),
       );
       if (!mounted) return;
       setState(() => _messages.add(_Message(reply.answer, fromCadet: false, sources: reply.sources, isAi: true)));
@@ -174,6 +189,7 @@ class _UstaadScreenState extends ConsumerState<UstaadScreen> {
     final t = Theme.of(context).textTheme;
     final c = Theme.of(context).colorScheme;
     final precis = ref.watch(precisProvider);
+    ref.watch(bankIndexProvider); // load the answered questions while the cadet types
 
     return Scaffold(
       appBar: AppBar(
@@ -265,10 +281,11 @@ class _UstaadScreenState extends ConsumerState<UstaadScreen> {
                                 child: Text(m.offlineNote!, style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
                               ),
                             if (a.fact != null) _FactBubble(fact: a.fact!, onExplain: a.precis.found ? null : explain),
+                            if (a.bank != null) _BankBubble(match: a.bank!),
                             if (top != null && a.precis.found)
                               _PrecisBubble(
                                 answer: a.precis,
-                                compact: a.fact != null,
+                                compact: a.fact != null || a.bank != null,
                                 figures: precis.figuresFor(top.heading.split(' · ').first, book: top.title,
                                     fromPage: top.page, toPage: top.pageEnd ?? top.page),
                                 onExplain: explain,
@@ -436,6 +453,51 @@ class _FactBubble extends StatelessWidget {
   }
 }
 
+/// A bank or past-paper question asking the same thing, with its answer.
+class _BankBubble extends StatelessWidget {
+  const _BankBubble({required this.match});
+  final BankMatch match;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    final q = match.question;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: Space.sm),
+        padding: const EdgeInsets.all(Space.lg),
+        constraints: const BoxConstraints(maxWidth: 600),
+        decoration: BoxDecoration(
+          color: c.secondaryContainer.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(Radii.lg),
+          border: Border(left: BorderSide(color: c.secondary, width: 3)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.fact_check_outlined, size: 16, color: c.secondary),
+            const SizedBox(width: Space.xs),
+            Expanded(
+              child: Text('FROM PAST PAPERS & QUESTION BANKS',
+                  style: t.labelSmall?.copyWith(color: c.secondary, letterSpacing: 1.1)),
+            ),
+          ]),
+          const SizedBox(height: Space.sm),
+          Text(match.answer, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: Space.xs),
+          Text('Q: ${q.prompt}', style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
+          const SizedBox(height: Space.xs),
+          Text(
+            [q.subject, if (!q.checked) 'answer set by AI, not yet checked by a senior'].join(' · '),
+            style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
 /// Ustaad's answer, written by the AI from the précis, with its sources, the
 /// précis lines it used on demand, and "Explain simply".
 class _AiAnswer extends StatefulWidget {
@@ -472,13 +534,13 @@ class _AiAnswerState extends State<_AiAnswer> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: Space.xs, children: [
             Icon(r.general ? Icons.info_outline : Icons.menu_book_outlined, size: 16, color: r.general ? context.status.warning : c.primary),
-            Text(r.general ? 'NOT IN YOUR PRÉCIS' : 'USTAAD · FROM YOUR PRÉCIS',
+            Text(r.general ? 'CHECKED ONLINE' : 'USTAAD · FROM YOUR PRÉCIS',
                 style: t.labelSmall?.copyWith(color: r.general ? context.status.warning : c.primary, letterSpacing: 1.1)),
           ]),
           if (r.general)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text('General knowledge, not from the précis: check it with your seniors before relying on it.',
+              child: Text('Verified with current sources, not only the précis. For the exam, go with what the précis says if a "Précis says" line is shown.',
                   style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
             ),
           const SizedBox(height: Space.sm),

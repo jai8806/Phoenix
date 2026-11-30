@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     chunkIds = (Array.isArray(body.chunk_ids) ? body.chunk_ids : [])
       .map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 8);
     facts = (Array.isArray(body.facts) ? body.facts : [])
-      .map((f: unknown) => String(f).slice(0, 1200)).filter((f: string) => f.trim()).slice(0, 2);
+      .map((f: unknown) => String(f).slice(0, 1200)).filter((f: string) => f.trim()).slice(0, 4);
   } catch {
     return json({ error: "Send a JSON body with a question." }, 400);
   }

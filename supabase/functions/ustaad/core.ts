@@ -29,16 +29,23 @@ export interface Answer {
 export type Mode = "answer" | "simple";
 
 export const ANSWER_PROMPT = `You are Ustaad, a study assistant for NCC (National Cadet Corps) cadets in India preparing for the B and C Certificate exams.
-Answer the cadet's question accurately, using the checked facts and the numbered précis passages provided.
+Give the cadet an accurate answer. Work it out carefully before you write anything.
 
-How to answer:
-- Read every passage, find the ones that actually answer the question, and answer exactly what was asked.
-- Checked facts are verified and newer than the précis: when they disagree, follow the checked facts.
-- Combine information from several passages when needed (for example a full list split across passages).
-- Cite the passages you used with their numbers at the end of the line they support, e.g. [1] or [2][3]. Do not cite checked facts.
-- If the passages and facts do not contain the answer but you are confident from general knowledge of the NCC and
-  Indian Armed Forces, answer briefly and begin your reply with "GENERAL:". Never invent names, numbers or dates.
-- If you cannot answer reliably, reply exactly: NOT_COVERED
+First, silently:
+1. Work out exactly what is asked: the thing, the level (e.g. college/institution vs battalion vs national), the time
+   (current holder vs history), and the kind of answer (a name, number, date, list, definition, steps).
+2. Read every précis passage and the evidence. Evidence lines marked "Question bank / past paper" are real exam
+   questions with their answers: strong evidence when they ask the same thing. Checked facts are verified.
+3. If the précis and evidence settle it, use them. If they don't, or the question is about something that changes
+   (who currently holds an appointment, latest numbers, recent events), use Google Search to find and verify it.
+4. Compare. If the précis and current sources disagree, give the current answer and add one line
+   "Précis says: …" so the cadet knows what the book states for the exam.
+
+Then answer:
+- Answer exactly what was asked, and nothing about a different level or person.
+- Cite précis passages with their numbers at the end of the line they support, e.g. [1] or [2][3].
+- If the answer relies on Google Search or general knowledge rather than the précis, begin your reply with "WEB:".
+- Never invent names, numbers or dates. If you still cannot answer reliably, reply exactly: NOT_COVERED
 - Do not give weapon-handling instructions beyond the passages; live firing is only under a qualified instructor.
 
 Format:
@@ -80,7 +87,7 @@ export function buildUserPrompt(question: string, passages: Passage[], facts: st
     const where = [p.document_title, p.heading, pages ? `p. ${pages}` : null].filter(Boolean).join(" · ");
     return `[${i + 1}] (${where})\n${p.content}`;
   });
-  const checked = facts.length ? `Checked facts:\n${facts.map((f) => `* ${f}`).join("\n")}\n\n` : "";
+  const checked = facts.length ? `Checked facts and evidence:\n${facts.map((f) => `* ${f}`).join("\n")}\n\n` : "";
   return `${checked}Précis passages:\n\n${blocks.join("\n\n")}\n\nCadet's question: ${question}`;
 }
 
@@ -138,8 +145,21 @@ export class ModelError extends Error {
 
 type Fetch = typeof fetch;
 
+export interface ModelReply {
+  text: string;
+  /** Web pages Google Search grounded the answer in (Gemini with search only). */
+  web: { title: string; url: string }[];
+}
+
 /** Calls the configured model and returns its text reply. */
 export async function callModel(cfg: ModelConfig, system: string, user: string, fetcher: Fetch = fetch): Promise<string> {
+  return (await callModelWithSearch(cfg, system, user, fetcher, false)).text;
+}
+
+/** Calls the model; with [search], Gemini may use Google Search to verify facts.
+ *  If search is not available on the key or model, it answers without it. */
+export async function callModelWithSearch(cfg: ModelConfig, system: string, user: string, fetcher: Fetch = fetch,
+    search = true): Promise<ModelReply> {
   if (cfg.provider === "anthropic") {
     const res = await fetcher("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -148,23 +168,32 @@ export async function callModel(cfg: ModelConfig, system: string, user: string, 
     });
     if (!res.ok) throw new ModelError(`Anthropic ${res.status}: ${await res.text()}`, res.status);
     const data = await res.json();
-    return (data.content ?? []).filter((b: { type: string }) => b.type === "text")
+    const text = (data.content ?? []).filter((b: { type: string }) => b.type === "text")
       .map((b: { text: string }) => b.text).join("").trim();
+    return { text, web: [] };
   }
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`;
-  const res = await fetcher(url, {
+  const call = (withSearch: boolean) => fetcher(url, {
     method: "POST",
     headers: { "x-goog-api-key": cfg.apiKey, "content-type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: system }] },
       contents: [{ role: "user", parts: [{ text: user }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 800 },
+      ...(withSearch ? { tools: [{ google_search: {} }] } : {}),
+      generationConfig: { temperature: 0.2, maxOutputTokens: 1000 },
     }),
   });
+  let res = await call(search);
+  // Search not allowed for this key/model (or its quota is used up): answer without it.
+  if (search && !res.ok && [400, 403, 429].includes(res.status)) res = await call(false);
   if (!res.ok) throw new ModelError(`Gemini ${res.status}: ${await res.text()}`, res.status);
   const data = await res.json();
-  const parts = data.candidates?.[0]?.content?.parts ?? [];
-  return parts.map((p: { text?: string }) => p.text ?? "").join("").trim();
+  const cand = data.candidates?.[0];
+  const parts = cand?.content?.parts ?? [];
+  const web = ((cand?.groundingMetadata?.groundingChunks ?? []) as { web?: { title?: string; uri?: string } }[])
+    .map((g) => g.web).filter((w): w is { title?: string; uri?: string } => !!w?.uri)
+    .map((w) => ({ title: w.title ?? "Web", url: w.uri! })).slice(0, 3);
+  return { text: parts.map((p: { text?: string }) => p.text ?? "").join("").trim(), web };
 }
 
 /** Full answer flow once passages have been retrieved. */
@@ -180,9 +209,12 @@ export async function answerQuestion(
     return { answer: NOT_COVERED, sources: [], covered: false };
   }
   const system = mode === "answer" ? ANSWER_PROMPT : SYSTEM_PROMPT;
-  const raw = await callModel(cfg, system, buildUserPrompt(question, passages, facts), fetcher);
+  const reply = await callModelWithSearch(cfg, system, buildUserPrompt(question, passages, facts), fetcher, mode === "answer");
+  const raw = reply.text;
   if (!raw || raw.includes("NOT_COVERED")) return { answer: NOT_COVERED, sources: [], covered: false };
-  const general = mode === "answer" && /^\s*GENERAL:/i.test(raw);
-  const text = raw.replace(/^\s*GENERAL:\s*/i, "").trim();
-  return { answer: text, sources: general ? [] : citedSources(text, passages), covered: true, general };
+  const general = mode === "answer" && /^\s*(GENERAL|WEB):/i.test(raw);
+  const text = raw.replace(/^\s*(GENERAL|WEB):\s*/i, "").trim();
+  const cited = citedSources(text, passages);
+  const web: Source[] = reply.web.map((w, i) => ({ n: passages.length + i + 1, title: w.title, heading: w.url, pages: null }));
+  return { answer: text, sources: [...cited, ...(general || cited.length === 0 ? web : [])], covered: true, general };
 }

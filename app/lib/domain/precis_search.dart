@@ -44,7 +44,11 @@ class Snippet {
 }
 
 class PrecisAnswer {
-  const PrecisAnswer({required this.snippets, required this.passages});
+  const PrecisAnswer({required this.snippets, required this.passages, this.confidence = 0});
+
+  /// 0-1: how much of the question's meaning (by word weight) the best lines
+  /// contain. Low means the précis probably doesn't answer it.
+  final double confidence;
 
   /// The most relevant sentences, best first.
   final List<Snippet> snippets;
@@ -288,7 +292,15 @@ class PrecisSearch {
       snippets.add(Snippet(text, passages[c.passage]));
     }
     final order = [...usedPassages, for (final (_, i) in top) if (!usedPassages.contains(i)) i];
-    return PrecisAnswer(snippets: snippets, passages: [for (final i in order.take(3)) passages[i]]);
+    // Confidence: the question's own words (not expansions) found in the lead lines and their chapter heading.
+    var confidence = 0.0;
+    if (snippets.isNotEmpty) {
+      final lead = {...tokenize(snippets.first.text), ...tokenize(snippets.first.passage.heading)};
+      final own = required.isEmpty ? terms : required;
+      final ownWeight = own.fold(0.0, (a, t) => a + _idf(t)) + unknown * _unknownIdf;
+      confidence = ownWeight == 0 ? 0 : (own.where(lead.contains).fold(0.0, (a, t) => a + _idf(t)) / ownWeight).clamp(0.0, 1.0);
+    }
+    return PrecisAnswer(snippets: snippets, passages: [for (final i in order.take(3)) passages[i]], confidence: confidence);
   }
 }
 

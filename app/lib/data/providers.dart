@@ -9,6 +9,7 @@ import '../domain/diary_stats.dart';
 import '../domain/eligibility.dart';
 import '../domain/hosted_tests.dart';
 import '../domain/omr/progress.dart';
+import '../domain/bank_answers.dart';
 import '../domain/parade_state.dart' show Mark;
 import '../domain/practice.dart' show PracticeAnswer, mergePractice;
 import 'auth_repository.dart';
@@ -997,3 +998,6 @@ class PracticeProgressController extends Notifier<Map<String, bool>> {
     ref.read(unitRepositoryProvider)?.deletePracticeAnswers(drop).then((_) {}, onError: (_) {});
   }
 }
+
+/// The answered bank and past-paper questions, indexed for Ustaad (offline).
+final bankIndexProvider = Provider<BankIndex>((ref) => BankIndex(ref.watch(questionBankProvider)));
