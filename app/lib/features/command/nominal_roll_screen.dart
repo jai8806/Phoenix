@@ -1,13 +1,11 @@
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
+import '../../core/files/save_file.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/models/cadet_record.dart';
@@ -339,13 +337,12 @@ class _GenerateSheetState extends ConsumerState<_GenerateSheet> {
         settings: RollSettings(institution: _institution.text.trim(), unit: _unit.text.trim(), govtPvt: _govt.text.trim()),
       );
       final safe = title.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/${safe.isEmpty ? 'Nominal roll' : safe}.xlsx');
-      await file.writeAsBytes(bytes, flush: true);
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
+      await saveOrShareFile(
+        bytes,
+        fileName: '${safe.isEmpty ? 'Nominal roll' : safe}.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         subject: title,
-      ));
+      );
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Couldn't make the file: $e")));
     } finally {
@@ -710,13 +707,12 @@ class _CampDocsSheetState extends ConsumerState<CampDocsSheet> {
       );
       setState(() => _result = result);
       final base = (_fileName ?? 'Camp documents').replaceFirst(RegExp(r'\.docx$', caseSensitive: false), '');
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/$base - filled.docx');
-      await file.writeAsBytes(result.bytes, flush: true);
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(file.path, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')],
+      await saveOrShareFile(
+        result.bytes,
+        fileName: '$base - filled.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         subject: '$base - filled',
-      ));
+      );
     } catch (e) {
       setState(() => _error = e is DocFillFailure ? e.message : "Couldn't fill it: $e");
     } finally {

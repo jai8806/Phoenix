@@ -6,6 +6,7 @@ import '../../core/router/app_router.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/models/user.dart';
 import '../../data/providers.dart';
+import '../cadet/cadet_shell.dart' show ReadableWidth;
 
 class _Dest {
   const _Dest(this.label, this.icon, this.selectedIcon);
@@ -71,7 +72,7 @@ class CommandShell extends ConsumerWidget {
           ),
           const VerticalDivider(width: 1),
           Expanded(
-            child: Scaffold(appBar: AppBar(title: title, actions: actions), body: shell),
+            child: Scaffold(appBar: AppBar(title: title, actions: actions), body: ReadableWidth(maxWidth: 1200, child: shell)),
           ),
         ]),
       );

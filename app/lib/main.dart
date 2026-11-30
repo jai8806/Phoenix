@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,8 +34,8 @@ Future<void> main() async {
       authRepositoryProvider.overrideWithValue(auth),
       initialUserProvider.overrideWithValue(initialUser),
       unitRepositoryFactoryProvider.overrideWithValue(unitRepository),
-      if (Env.hasBackend) precisPackStoreProvider.overrideWithValue(FilePrecisPackStore()),
-      if (Env.hasBackend) figureFileStoreProvider.overrideWithValue(DiskFigureFileStore()),
+      if (Env.hasBackend && !kIsWeb) precisPackStoreProvider.overrideWithValue(FilePrecisPackStore()),
+      if (Env.hasBackend && !kIsWeb) figureFileStoreProvider.overrideWithValue(DiskFigureFileStore()),
     ],
     child: const PhoenixApp(),
   ));

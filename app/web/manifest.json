@@ -1,11 +1,11 @@
 {
-    "name": "phoenix",
-    "short_name": "phoenix",
+    "name": "Phoenix",
+    "short_name": "Phoenix",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "NCC RVCE Army SD/SW: B and C Certificate prep, mock exams, parade state and unit paperwork.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
