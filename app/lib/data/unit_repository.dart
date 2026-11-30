@@ -10,6 +10,7 @@ import 'models/figure.dart';
 import 'models/test.dart';
 import 'models/user.dart';
 import 'models/ustaad.dart';
+import '../domain/event_report.dart';
 import '../domain/omr/progress.dart';
 import '../domain/parade_state.dart';
 import '../domain/practice.dart' show PracticeAnswer;
@@ -101,6 +102,24 @@ abstract interface class UnitRepository {
 
   /// The signed-in cadet's own marks, newest first (matched by regimental number).
   Future<List<(CalendarEvent, Mark)>> myAttendance();
+
+  // Event reports ------------------------------------------------------------
+
+  Future<List<EventReport>> reports();
+
+  /// Saves a report; returns its id (new reports get one).
+  Future<String> saveReport(String? id, String title, ReportData data);
+  Future<void> deleteReport(String id);
+
+  /// The unit's private files (letterhead, report photos), by path inside
+  /// the unit's folder, e.g. "letterhead/header.jpg".
+  Future<void> uploadUnitFile(String path, Uint8List bytes, String contentType);
+  Future<Uint8List?> downloadUnitFile(String path);
+  Future<void> deleteUnitFile(String path);
+
+  /// The AI's rewrite of a report draft: introduction, objectives, conduct,
+  /// outcome, conclusion and itinerary.
+  Future<Map<String, dynamic>> polishReport(Map<String, Object?> report);
 
   /// The signed-in cadet's practice answers, by question id.
   Future<Map<String, PracticeAnswer>> practiceAnswers();
@@ -574,6 +593,75 @@ class SupabaseUnitRepository implements UnitRepository {
         }
         return out;
       }, 'load the attendance');
+
+  @override
+  Future<List<EventReport>> reports() => _guard(() async {
+        final rows = await _client.from('event_reports').select('id, title, data, created_by, updated_at').order('updated_at', ascending: false).limit(200);
+        return [
+          for (final r in rows)
+            EventReport(
+              id: r['id'] as String,
+              title: r['title'] as String,
+              data: ReportData.fromJson(Map<String, dynamic>.from(r['data'] as Map)),
+              createdBy: r['created_by'] as String?,
+              updatedAt: r['updated_at'] == null ? null : _time(r['updated_at']),
+            ),
+        ];
+      }, 'load the reports');
+
+  @override
+  Future<String> saveReport(String? id, String title, ReportData data) => _guard(() async {
+        final row = {'title': title, 'data': data.toJson()};
+        if (id == null) {
+          final r = await _client.from('event_reports').insert(row).select('id').single();
+          return r['id'] as String;
+        }
+        await _client.from('event_reports').update(row).eq('id', id);
+        return id;
+      }, 'save the report');
+
+  @override
+  Future<void> deleteReport(String id) => _guard(() async {
+        await _client.from('event_reports').delete().eq('id', id);
+      }, 'delete the report');
+
+  @override
+  Future<void> uploadUnitFile(String path, Uint8List bytes, String contentType) => _guard(() async {
+        await _client.storage
+            .from('unit-files')
+            .uploadBinary('$_unitId/$path', bytes, fileOptions: FileOptions(contentType: contentType, upsert: true));
+      }, 'upload the file');
+
+  @override
+  Future<Uint8List?> downloadUnitFile(String path) async {
+    try {
+      return await _client.storage.from('unit-files').download('$_unitId/$path');
+    } catch (_) {
+      return null; // not uploaded yet, or offline
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> polishReport(Map<String, Object?> report) async {
+    try {
+      final res = await _client.functions.invoke('ustaad', body: {'mode': 'report', 'question': 'event report', 'report': report});
+      final data = res.data;
+      if (data is Map && data['introduction'] is String) return Map<String, dynamic>.from(data);
+      throw const UnitDataFailure("The AI couldn't polish the report just now. Your draft is unchanged.");
+    } on FunctionException catch (e) {
+      final d = e.details;
+      throw UnitDataFailure(d is Map && d['error'] is String ? d['error'] as String : "The AI couldn't polish the report just now. Your draft is unchanged.");
+    } on UnitDataFailure {
+      rethrow;
+    } catch (_) {
+      throw const UnitDataFailure("Couldn't reach the AI. Check your connection; your draft is unchanged.");
+    }
+  }
+
+  @override
+  Future<void> deleteUnitFile(String path) => _guard(() async {
+        await _client.storage.from('unit-files').remove(['$_unitId/$path']);
+      }, 'remove the file');
 
   static final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 

@@ -9,7 +9,7 @@
 //   USTAAD_DAILY_LIMIT  optional questions per cadet per day (default 50)
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { answerQuestion, ConfigError, mergePassages, type Mode, ModelError, modelConfig, type Passage } from "./core.ts";
+import { answerQuestion, ConfigError, mergePassages, type Mode, ModelError, modelConfig, type Passage, polishReport } from "./core.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -28,12 +28,17 @@ Deno.serve(async (req) => {
   if (!auth) return json({ error: "Sign in to ask Ustaad." }, 401);
 
   let question = "";
+  let report: Record<string, unknown> | null = null;
   let chunkIds: number[] = [];
   let facts: string[] = [];
   let mode: Mode = "simple";
   try {
     const body = await req.json();
     question = String(body.question ?? "").trim();
+    if (body.mode === "report" && body.report && typeof body.report === "object") {
+      report = body.report as Record<string, unknown>;
+      question = "event report";
+    }
     mode = body.mode === "answer" ? "answer" : "simple";
     // Passages the app already found and showed, and any checked quick fact.
     chunkIds = (Array.isArray(body.chunk_ids) ? body.chunk_ids : [])
@@ -59,6 +64,22 @@ Deno.serve(async (req) => {
     .eq("user_id", userId).gte("created_at", since);
   if ((count ?? 0) >= limit) {
     return json({ error: `You've asked ${limit} questions today. Ustaad will be back tomorrow.` }, 429);
+  }
+
+  if (report) {
+    try {
+      const cfg = modelConfig((k) => Deno.env.get(k));
+      const polished = await polishReport(report, cfg);
+      await supabase.from("ustaad_log").insert({ user_id: userId, question: "event report", answered: true });
+      return json(polished);
+    } catch (e) {
+      if (e instanceof ConfigError) return json({ error: "The AI isn't set up yet. Ask your ANO to add the AI key." }, 503);
+      if (e instanceof ModelError && (e.status === 429 || e.status === 503)) {
+        return json({ error: "The AI is busy right now. Try again in a minute." }, 429);
+      }
+      console.error(e);
+      return json({ error: "Couldn't polish the report just now. The draft is still there." }, 502);
+    }
   }
 
   // The cadet's own token reads the chunks, so row-level security still applies.

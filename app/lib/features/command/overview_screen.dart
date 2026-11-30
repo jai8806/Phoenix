@@ -9,6 +9,7 @@ import '../../core/theme/tokens.dart';
 import '../../data/models/user.dart';
 import '../../data/models/queries.dart';
 import '../../data/providers.dart';
+import '../shared/report_screens.dart';
 import '../shared/update_banner.dart';
 import '../shared/widgets.dart';
 import 'parade_state_screen.dart';
@@ -175,8 +176,15 @@ class _QuickActions extends ConsumerWidget {
           onTap: () => context.go(Routes.commandCalendar),
         ),
       ]),
-      if (command)
-        group('Paperwork', [
+      group('Paperwork', [
+        ActionTile(
+          icon: Icons.summarize_outlined,
+          label: 'Event report',
+          caption: 'Answers + photos → Word report',
+          color: const Color(0xFF2E7D32),
+          onTap: () => push(const ReportsScreen()),
+        ),
+        if (command) ...[
           ActionTile(
             icon: Icons.table_view_outlined,
             label: 'Nominal roll',
@@ -191,7 +199,8 @@ class _QuickActions extends ConsumerWidget {
             color: const Color(0xFF2E7D32),
             onTap: () => push(const NominalRollScreen(forCampDocs: true)),
           ),
-        ]),
+        ],
+      ]),
       group('Training', [
         ActionTile(
           icon: Icons.assignment_outlined,

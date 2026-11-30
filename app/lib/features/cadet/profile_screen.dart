@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/providers.dart';
+import '../shared/report_screens.dart';
 import '../shared/widgets.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -79,6 +80,16 @@ class ProfileScreen extends ConsumerWidget {
               selected: {mode},
               onSelectionChanged: (s) => ref.read(themeModeProvider.notifier).set(s.first),
             ),
+          ),
+        ),
+        const SectionHeader('Unit'),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.summarize_outlined),
+            title: const Text('Event reports'),
+            subtitle: const Text('Write a report after an event: answers and photos become the unit\'s Word report'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReportsScreen())),
           ),
         ),
         const SectionHeader('Help'),

@@ -21,6 +21,7 @@ import 'package:phoenix/data/precis_pack.dart';
 import 'package:phoenix/domain/precis_search.dart';
 import 'package:phoenix/domain/omr/exam_pattern.dart';
 import 'package:phoenix/domain/omr/progress.dart';
+import 'package:phoenix/domain/event_report.dart';
 import 'package:phoenix/domain/parade_state.dart';
 import 'package:phoenix/domain/practice.dart';
 import 'package:phoenix/features/cadet/diary_entry_screen.dart';
@@ -226,6 +227,32 @@ class FakeUnitRepo implements UnitRepository {
   @override
   Future<Map<String, Map<String, Mark>>> allAttendance() async =>
       {for (final e in marksByEvent.entries) e.key: Map.of(e.value)};
+
+  final reportsList = <EventReport>[];
+  final files = <String, Uint8List>{};
+  @override
+  Future<List<EventReport>> reports() async => List.of(reportsList);
+  @override
+  Future<String> saveReport(String? id, String title, ReportData data) async {
+    final rid = id ?? 'r${reportsList.length + 1}';
+    reportsList
+      ..removeWhere((r) => r.id == rid)
+      ..insert(0, EventReport(id: rid, title: title, data: ReportData.fromJson(data.toJson()), createdBy: 'u1'));
+    return rid;
+  }
+
+  @override
+  Future<void> deleteReport(String id) async => reportsList.removeWhere((r) => r.id == id);
+  @override
+  Future<void> uploadUnitFile(String path, Uint8List bytes, String contentType) async => files[path] = bytes;
+  @override
+  Future<Uint8List?> downloadUnitFile(String path) async => files[path];
+  @override
+  Future<void> deleteUnitFile(String path) async => files.remove(path);
+  Map<String, dynamic>? polished;
+  @override
+  Future<Map<String, dynamic>> polishReport(Map<String, Object?> report) async =>
+      polished ?? (throw const UnitDataFailure('The AI is busy right now. Try again in a minute.'));
 
   final practice = <String, PracticeAnswer>{};
   @override
@@ -1496,6 +1523,39 @@ void main() {
     await tester.tap(find.text('Start again'));
     await tester.pumpAndSettle();
     expect(repo.practice, isEmpty);
+  });
+
+  testWidgets('event report: fill in the answers, add cadets, write the report, saved for the unit', (tester) async {
+    final repo = FakeUnitRepo();
+    await pumpLive(tester, csuoUser, repo: repo, size: const Size(420, 3000));
+    await tester.tap(find.text('Event report'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New report'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Event name'), 'Rashtriya Ekta Diwas');
+    await tester.enterText(find.widgetWithText(TextField, 'Purpose of the event'), 'To promote national unity, create awareness about Sardar Patel');
+    await tester.enterText(find.widgetWithText(TextField, 'Reporting'), '0830');
+    await tester.enterText(find.widgetWithText(TextField, 'Started'), '0930');
+    await tester.enterText(find.widgetWithText(TextField, 'Ended'), '1030');
+    await tester.enterText(find.widgetWithText(TextField, 'What did the cadets do?'), 'Cadets ran in the campus as the Run for Unity');
+    await tester.pump();
+    await tester.tap(find.text('Type / paste'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'CDT, Arjun C H, KA2025SDIA0000035\nSUO, Test Senior, KA2024SDIA0000084');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('3. Participants (2)'), findsOneWidget);
+    expect(find.text('SUO Test Senior'), findsOneWidget); // senior first
+    await tester.tap(find.text('Write the report'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('conducted the Rashtriya Ekta Diwas'), findsWidgets);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final saved = repo.reportsList.single;
+    expect(saved.title, 'Rashtriya Ekta Diwas');
+    expect(saved.data.participants.first.rank, 'SUO');
+    expect(saved.data.conduct, contains('commenced at approximately 0930 Hrs'));
+    expect(saved.data.objectives, ['Promote national unity.', 'Create awareness about Sardar Patel.']);
   });
 
   group('row mapping', () {

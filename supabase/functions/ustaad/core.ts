@@ -218,3 +218,61 @@ export async function answerQuestion(
   const web: Source[] = reply.web.map((w, i) => ({ n: passages.length + i + 1, title: w.title, heading: w.url, pages: null }));
   return { answer: text, sources: [...cited, ...(general || cited.length === 0 ? web : [])], covered: true, general };
 }
+
+// ---------------------------------------------------------------------------
+// Event reports: polish a cadet's notes into the unit's report style
+// ---------------------------------------------------------------------------
+
+export const REPORT_PROMPT = `You write NCC (National Cadet Corps) event reports for NCC RVCE (R V College of Engineering, Bengaluru).
+You get the facts a cadet entered and a rough draft. Rewrite the draft into a formal, polished event report in Indian
+English, in the style of an official NCC unit report: third person, past tense, clear and factual.
+
+Rules:
+- Use ONLY the facts given. Never invent names, numbers, times, guests or events. Keep every fact that is given.
+- Keep times in the 24-hour "0830 Hrs" style, ranks and names exactly as given.
+- introduction: 2-4 sentences: who conducted what, when, where, and why.
+- objectives: 3-6 short objectives, each starting with a verb (e.g. "Promote unity and integrity among the cadets.").
+- conduct: 2-4 paragraphs separated by a blank line, in time order: reporting and briefing, the main activity, who
+  addressed the cadets, and when it ended.
+- outcome: 2-3 sentences on what the event achieved.
+- conclusion: 1-2 sentences.
+- itinerary: the time-wise programme as rows {time, plan, remarks}, using the times given (e.g. "0830 hrs", "0930–1030 hrs").
+Reply with JSON only: {"introduction": "...", "objectives": ["..."], "conduct": "...", "outcome": "...",
+"conclusion": "...", "itinerary": [{"time": "...", "plan": "...", "remarks": "..."}]}`;
+
+export interface PolishedReport {
+  introduction: string;
+  objectives: string[];
+  conduct: string;
+  outcome: string;
+  conclusion: string;
+  itinerary: { time: string; plan: string; remarks: string }[];
+}
+
+/** Rewrites a report draft; throws ModelError if the model's reply is not usable. */
+export async function polishReport(input: Record<string, unknown>, cfg: ModelConfig, fetcher: Fetch = fetch): Promise<PolishedReport> {
+  const reply = await callModelWithSearch(cfg, REPORT_PROMPT, JSON.stringify(input).slice(0, 12000), fetcher, false);
+  const raw = reply.text.replace(/^```(json)?/i, "").replace(/```$/, "").trim();
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  } catch {
+    throw new ModelError("The report reply was not JSON", 502);
+  }
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const out: PolishedReport = {
+    introduction: str(j.introduction),
+    objectives: Array.isArray(j.objectives) ? j.objectives.map(str).filter(Boolean).slice(0, 8) : [],
+    conduct: str(j.conduct),
+    outcome: str(j.outcome),
+    conclusion: str(j.conclusion),
+    itinerary: Array.isArray(j.itinerary)
+      ? j.itinerary.slice(0, 12).map((r) => {
+        const o = (r ?? {}) as Record<string, unknown>;
+        return { time: str(o.time), plan: str(o.plan), remarks: str(o.remarks) };
+      }).filter((r) => r.time || r.plan)
+      : [],
+  };
+  if (!out.introduction || !out.conduct) throw new ModelError("The report reply was missing sections", 502);
+  return out;
+}

@@ -11,6 +11,7 @@ import {
   modelConfig,
   NOT_COVERED,
   type Passage,
+  polishReport,
 } from "./core.ts";
 
 const passages: Passage[] = [
@@ -182,4 +183,18 @@ Deno.test("web-checked answers are labelled and list the web pages", async () =>
   assertEquals(out.general, true);
   assert(out.answer.startsWith("The ANO heads NCC"));
   assertEquals(out.sources, [{ n: 3, title: "indiancc.nic.in", heading: "https://indiancc.nic.in", pages: null }]);
+});
+
+Deno.test("report polish returns the sections as structured data, without web search", async () => {
+  const seen: any = {};
+  const reply = { candidates: [{ content: { parts: [{ text: '```json\n{"introduction":"The NCC Unit conducted X.","objectives":["Promote unity."],"conduct":"Cadets assembled at 0830 Hrs.","outcome":"Done.","conclusion":"Good.","itinerary":[{"time":"0830 hrs","plan":"Reporting","remarks":"Assembled."}]}\n```' }] } }] };
+  const out = await polishReport({ activity_name: "X" }, gemini, fakeFetch(reply, 200, seen));
+  assertEquals(out.objectives, ["Promote unity."]);
+  assertEquals(out.itinerary[0].plan, "Reporting");
+  assertEquals(seen.body.tools, undefined);
+});
+
+Deno.test("an unusable report reply is an error, so the app keeps its draft", async () => {
+  const reply = { candidates: [{ content: { parts: [{ text: "Sorry, I cannot." }] } }] };
+  await assertRejects(() => polishReport({}, gemini, fakeFetch(reply)), ModelError);
 });
