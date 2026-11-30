@@ -52,7 +52,10 @@ Uint8List buildReportDocx(
   var nextImage = 1;
   var drawingId = 1;
 
-  String esc(String s) => const HtmlEscape(HtmlEscapeMode.element).convert(s).replaceAll('"', '&quot;');
+  // "R V College": initials stay on one line (non-breaking space between them).
+  String esc(String s) => const HtmlEscape(HtmlEscapeMode.element)
+      .convert(s.replaceAllMapped(RegExp(r'\b([A-Z]\.?) (?=[A-Z]\b)'), (m) => '${m[1]}\u00A0'))
+      .replaceAll('"', '&quot;');
 
   String image(DocImage img, String relId, double widthIn, {double? maxHeightIn}) {
     final (w, h) = img.size;
@@ -98,25 +101,25 @@ Uint8List buildReportDocx(
   }
 
   String para(String runs, {String align = 'left', int after = 120, int before = 0, String extra = ''}) =>
-      '<w:p><w:pPr><w:spacing w:before="$before" w:after="$after" w:line="264" w:lineRule="auto"/>'
+      '<w:p><w:pPr><w:spacing w:before="$before" w:after="$after" w:line="252" w:lineRule="auto"/>'
       '<w:jc w:val="${align == 'justify' ? 'both' : align}"/>$extra</w:pPr>$runs</w:p>';
 
-  String text(String t, {bool bold = false, int size = 11, String align = 'justify', int after = 120, int before = 0}) =>
+  String text(String t, {bool bold = false, int size = 12, String align = 'justify', int after = 120, int before = 0}) =>
       para(run(t, bold: bold, size: size), align: align, after: after, before: before);
 
   const pageBreak = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 
-  String cell(String content, int widthTw, {bool bold = false, String align = 'center', bool shade = false}) =>
+  String cell(String content, int widthTw, {bool bold = false, String align = 'center', bool shade = false, int cellSize = 11, int cellPad = 60}) =>
       '<w:tc><w:tcPr><w:tcW w:w="$widthTw" w:type="dxa"/>${shade ? '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>' : ''}'
       '<w:vAlign w:val="center"/></w:tcPr>'
-      '${para(run(content, bold: bold, size: 11), align: align, after: 70, before: 70)}</w:tc>';
+      '${para(run(content, bold: bold, size: cellSize), align: align, after: cellPad, before: cellPad)}</w:tc>';
 
-  String table(List<int> widths, List<List<String>> rows, {bool headerBold = true, List<String>? aligns}) {
+  String table(List<int> widths, List<List<String>> rows, {bool headerBold = true, List<String>? aligns, int size = 11, int pad = 60}) {
     final grid = widths.map((w) => '<w:gridCol w:w="$w"/>').join();
     final body = [
       for (final (r, row) in rows.indexed)
         '<w:tr>${r == 0 ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}'
-            '${[for (final (c, v) in row.indexed) cell(v, widths[c], bold: headerBold && r == 0, align: aligns?[c] ?? 'center')].join()}</w:tr>',
+            '${[for (final (c, v) in row.indexed) cell(v, widths[c], bold: headerBold && r == 0, align: aligns?[c] ?? 'center', cellSize: size, cellPad: pad)].join()}</w:tr>',
     ].join();
     return '<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b)}" w:type="dxa"/><w:jc w:val="center"/>'
         '<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((s) => '<w:$s w:val="single" w:sz="6" w:space="0" w:color="000000"/>').join()}</w:tblBorders>'
@@ -124,7 +127,7 @@ Uint8List buildReportDocx(
         '<w:tblGrid>$grid</w:tblGrid>$body</w:tbl>';
   }
 
-  String heading(String t, {String align = 'left', int before = 240}) => text(t, bold: true, size: 13, align: align, after: 120, before: before);
+  String heading(String t, {String align = 'left', int before = 240}) => text(t, bold: true, size: 15, align: align, after: 140, before: before);
 
   final docRels = <String>[];
   final body = StringBuffer();
@@ -134,20 +137,20 @@ Uint8List buildReportDocx(
 
   // Cover
   body
-    ..write(text('NCC RVCE EVENT\nREPORT', bold: true, size: 20, align: 'center', before: 1400, after: 900))
-    ..write(text(title, bold: true, size: 16, align: 'center', after: 700))
-    ..write(text('Venue', bold: true, size: 12, align: 'center', after: 120))
-    ..write(text([d.venue.trim(), d.city.trim()].where((x) => x.isNotEmpty).join(' '), size: 12, align: 'center', after: 500))
-    ..write(text('Date', bold: true, size: 12, align: 'center', after: 120))
-    ..write(text(date, size: 12, align: 'center', after: 500))
-    ..write(text('Academic Year', bold: true, size: 12, align: 'center', after: 120))
-    ..write(text(year.replaceAll('-', '–'), size: 12, align: 'center', after: 120))
+    ..write(text('NCC RVCE EVENT\nREPORT', bold: true, size: 30, align: 'center', before: 1250, after: 1150))
+    ..write(text(title, bold: true, size: 24, align: 'center', after: 820))
+    ..write(text('Venue', bold: true, size: 15, align: 'center', after: 160))
+    ..write(text([d.venue.trim(), d.city.trim()].where((x) => x.isNotEmpty).join(' '), size: 14, align: 'center', after: 560))
+    ..write(text('Date', bold: true, size: 15, align: 'center', after: 160))
+    ..write(text(date, size: 14, align: 'center', after: 620))
+    ..write(text('Academic Year', bold: true, size: 15, align: 'center', after: 160))
+    ..write(text(year.replaceAll('-', '–'), size: 14, align: 'center', after: 120))
     ..write(pageBreak);
 
   // Event details
   body
     ..write(heading('EVENT DETAILS:', align: 'center', before: 360))
-    ..write(table([3000, 3400], [
+    ..write(table([3900, 5500], size: 12, pad: 110, [
       ['Particulars', 'Details'],
       ['Organizer of the Activity', d.organizer],
       ['Activity Name', d.activityName],
@@ -173,8 +176,8 @@ Uint8List buildReportDocx(
       ..write(heading('OBJECTIVE'))
       ..write(text('The activity was undertaken to:', after: 80));
     for (final o in d.objectives) {
-      body.write(para(run('•\t$o', size: 11), align: 'justify', after: 40,
-          extra: '<w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs><w:ind w:left="720" w:hanging="360"/>'));
+      body.write(para(run('•\t$o', size: 12), align: 'justify', after: 40,
+          extra: '<w:tabs><w:tab w:val="left" w:pos="1000"/></w:tabs><w:ind w:left="1000" w:hanging="360"/>'));
     }
   }
   body.write(heading('CONDUCT OF THE ACTIVITY'));
@@ -190,25 +193,31 @@ Uint8List buildReportDocx(
     body.write(text(p));
   }
 
-  // Photographs: two to a row.
+  // Photographs, as in the unit's reports: wide photos across the page (two to
+  // a page), square or upright ones side by side.
   if (photos.isNotEmpty) {
     body
       ..write(pageBreak)
       ..write(heading('PHOTOGRAPHS:', align: 'center', before: 0));
-    final rows = <String>[];
-    for (var i = 0; i < photos.length; i += 2) {
-      final pair = photos.sublist(i, (i + 2).clamp(0, photos.length));
-      final single = pair.length == 1;
-      final cells = [
-        for (final img in pair)
-          '<w:tc><w:tcPr><w:tcW w:w="${single ? 9360 : 4680}" w:type="dxa"/></w:tcPr>'
-              '${para(image(img, addMedia(img, docRels), single ? 5.6 : 3.15, maxHeightIn: single ? 3.6 : 2.6), align: 'center', after: 120)}</w:tc>',
-      ];
-      rows.add('<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells.join()}</w:tr>');
+    bool narrow(DocImage i) => i.size.$1 / i.size.$2 < 1.45;
+    var i = 0;
+    while (i < photos.length) {
+      final a = photos[i];
+      if (narrow(a) && i + 1 < photos.length && narrow(photos[i + 1])) {
+        final b = photos[i + 1];
+        String cellOf(DocImage img) => '<w:tc><w:tcPr><w:tcW w:w="5400" w:type="dxa"/></w:tcPr>'
+            '${para(image(img, addMedia(img, docRels), 3.6, maxHeightIn: 3.9), align: 'center', after: 100)}</w:tc>';
+        body.write('<w:tbl><w:tblPr><w:tblW w:w="10800" w:type="dxa"/><w:jc w:val="center"/>'
+            '<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((s) => '<w:$s w:val="nil"/>').join()}</w:tblBorders>'
+            '</w:tblPr><w:tblGrid><w:gridCol w:w="5400"/><w:gridCol w:w="5400"/></w:tblGrid>'
+            '<w:tr><w:trPr><w:cantSplit/></w:trPr>${cellOf(a)}${cellOf(b)}</w:tr></w:tbl>');
+        i += 2;
+      } else {
+        body.write(para(image(a, addMedia(a, docRels), 7.2, maxHeightIn: 4.3), align: 'center', after: 160,
+            extra: '<w:keepNext w:val="0"/>'));
+        i += 1;
+      }
     }
-    body.write('<w:tbl><w:tblPr><w:tblW w:w="9360" w:type="dxa"/><w:jc w:val="center"/>'
-        '<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((s) => '<w:$s w:val="nil"/>').join()}</w:tblBorders>'
-        '</w:tblPr><w:tblGrid><w:gridCol w:w="4680"/><w:gridCol w:w="4680"/></w:tblGrid>${rows.join()}</w:tbl>');
   }
 
   // Annexure I
@@ -216,7 +225,7 @@ Uint8List buildReportDocx(
     body
       ..write(pageBreak)
       ..write(heading('ANNEXURE I (Itinerary of the Program):', align: 'center', before: 0))
-      ..write(table([1500, 1500, 5000], [
+      ..write(table([1800, 1500, 6300], size: 11, pad: 60, [
         ['Duration', 'Plan', 'Remarks'],
         for (final r in d.itinerary) [r.time, r.plan, r.remarks],
       ]));
@@ -227,7 +236,7 @@ Uint8List buildReportDocx(
     body
       ..write(pageBreak)
       ..write(heading('ANNEXURE II (Attendance):', align: 'center', before: 0))
-      ..write(table([900, 1300, 3100, 2800], [
+      ..write(table([900, 1300, 2900, 2700], size: 11, pad: 40, [
         ['Serial No.', 'Rank', 'Name', 'Regimental Number'],
         for (final (i, p) in d.participants.indexed) ['${i + 1}', p.rank, p.name, p.regtNo],
       ]));
@@ -238,12 +247,12 @@ Uint8List buildReportDocx(
   final footerRels = <String>[];
   final headerXml = header == null
       ? para(run('NCC RVCE', bold: true, size: 14), align: 'center')
-      : para(image(header, addMedia(header, headerRels), 7.6), align: 'center', after: 0,
-          extra: '<w:ind w:left="-${(_twip * 0.75).round()}" w:right="-${(_twip * 0.75).round()}"/>');
+      : para(image(header, addMedia(header, headerRels), 8.0), align: 'center', after: 0,
+          extra: '<w:ind w:left="-${(_twip * 0.25).round()}" w:right="-${(_twip * 0.25).round()}"/>');
   final footerXml = footer == null
       ? para(run('Rashtreeya Sikshana Samithi Trust', size: 9), align: 'left')
-      : para(image(footer, addMedia(footer, footerRels), 7.6), align: 'center', after: 0,
-          extra: '<w:ind w:left="-${(_twip * 0.75).round()}" w:right="-${(_twip * 0.75).round()}"/>');
+      : para(image(footer, addMedia(footer, footerRels), 8.0), align: 'center', after: 0,
+          extra: '<w:ind w:left="-${(_twip * 0.25).round()}" w:right="-${(_twip * 0.25).round()}"/>');
   docRels.addAll([
     '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
     '<Relationship Id="rIdHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>',
@@ -255,12 +264,12 @@ Uint8List buildReportDocx(
       'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
       'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
       'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
-  final topIn = header == null ? 1.0 : 0.35 + 7.6 * header.size.$2 / header.size.$1 + 0.25;
+  final topIn = header == null ? 1.0 : 0.2 + 8.0 * header.size.$2 / header.size.$1 + 0.2;
   final document = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document $ns><w:body>$body'
       '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:footerReference w:type="default" r:id="rIdFooter"/>'
       '<w:pgSz w:w="12240" w:h="15840"/>'
-      '<w:pgMar w:top="${(topIn * _twip).round()}" w:right="$_twip" w:bottom="${(1.0 * _twip).round()}" w:left="$_twip" '
-      'w:header="${(0.35 * _twip).round()}" w:footer="${(0.3 * _twip).round()}" w:gutter="0"/></w:sectPr></w:body></w:document>';
+      '<w:pgMar w:top="${(topIn * _twip).round()}" w:right="${_twip ~/ 2}" w:bottom="${(0.9 * _twip).round()}" w:left="${_twip ~/ 2}" '
+      'w:header="${(0.2 * _twip).round()}" w:footer="${(0.3 * _twip).round()}" w:gutter="0"/></w:sectPr></w:body></w:document>';
   String part(String tag, String content) =>
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:$tag $ns>$content</w:$tag>';
   String relsXml(List<String> r) =>
@@ -269,8 +278,8 @@ Uint8List buildReportDocx(
   const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
       '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>'
-      '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-IN"/></w:rPr></w:rPrDefault>'
-      '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
+      '<w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-IN"/></w:rPr></w:rPrDefault>'
+      '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="252" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
       '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
       '</w:styles>';
 

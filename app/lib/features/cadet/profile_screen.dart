@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/providers.dart';
+import '../command/nominal_roll_screen.dart';
 import '../shared/report_screens.dart';
 import '../shared/widgets.dart';
 
@@ -82,16 +83,30 @@ class ProfileScreen extends ConsumerWidget {
             ),
           ),
         ),
-        const SectionHeader('Unit'),
-        Card(
-          child: ListTile(
+        const SectionHeader('Paperwork'),
+        ListCard(children: [
+          ListTile(
             leading: const Icon(Icons.summarize_outlined),
-            title: const Text('Event reports'),
-            subtitle: const Text('Write a report after an event: answers and photos become the unit\'s Word report'),
+            title: const Text('Event report'),
+            subtitle: const Text('Answers and photos become the unit\'s Word report'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReportsScreen())),
           ),
-        ),
+          ListTile(
+            leading: const Icon(Icons.table_view_outlined),
+            title: const Text('Nominal roll'),
+            subtitle: const Text('Pick cadets, get the roll in the unit\'s Excel format'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NominalRollScreen())),
+          ),
+          ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: const Text('Camp documents'),
+            subtitle: const Text('Fill any blank AJI or camp form for the ticked cadets'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NominalRollScreen(forCampDocs: true))),
+          ),
+        ]),
         const SectionHeader('Help'),
         Card(
           child: ListTile(

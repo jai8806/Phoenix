@@ -614,7 +614,7 @@ class _ReportEditorScreenState extends ConsumerState<ReportEditorScreen> {
           _section('3. Participants (${d.participants.length})', 'For Annexure II. Senior ranks are listed first.', [
             Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
               if (admin) OutlinedButton.icon(onPressed: _fromAttendance, icon: const Icon(Icons.fact_check_outlined), label: const Text('From attendance')),
-              if (admin) OutlinedButton.icon(onPressed: _pickCadets, icon: const Icon(Icons.group_add_outlined), label: const Text('Pick cadets')),
+              OutlinedButton.icon(onPressed: _pickCadets, icon: const Icon(Icons.group_add_outlined), label: const Text('Pick cadets')),
               OutlinedButton.icon(onPressed: _pasteList, icon: const Icon(Icons.playlist_add), label: const Text('Type / paste')),
             ]),
             const SizedBox(height: Space.sm),

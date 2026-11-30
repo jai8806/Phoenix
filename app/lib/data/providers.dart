@@ -832,7 +832,8 @@ class CadetRecordsController extends Notifier<AsyncValue<List<CadetRecord>>> {
   AsyncValue<List<CadetRecord>> build() {
     final repo = ref.watch(unitRepositoryProvider);
     final me = ref.watch(authControllerProvider);
-    if (repo == null || me == null || !me.isCommand) return const AsyncData([]);
+    // Every member of the unit may read the records (the unit's decision); only command edits them.
+    if (repo == null || me == null || me.unitId == null) return const AsyncData([]);
     repo.cadetRecords().then((v) {
       if (ref.mounted) state = AsyncData(v);
     }, onError: (Object e, StackTrace st) {

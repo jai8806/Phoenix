@@ -1558,6 +1558,20 @@ void main() {
     expect(saved.data.objectives, ['Promote national unity.', 'Create awareness about Sardar Patel.']);
   });
 
+  testWidgets('every cadet can make nominal rolls from Me; only command edits the records', (tester) async {
+    final repo = FakeUnitRepo()
+      ..records.add(CadetRecord(id: 'c1', data: const {'regt_no': 'KA2026SDIA9990001', 'name': 'TEST CADET', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}));
+    final (c, _) = await pumpLive(tester, cadet, repo: repo, size: const Size(420, 1600));
+    c.read(routerProvider).go(Routes.me);
+    await tester.pumpAndSettle();
+    expect(find.text('PAPERWORK'), findsOneWidget);
+    await tester.tap(find.text('Nominal roll'));
+    await tester.pumpAndSettle();
+    expect(find.text('TEST CADET'), findsOneWidget);
+    expect(find.byTooltip('Add a cadet'), findsNothing);
+    expect(find.byTooltip('Edit TEST CADET'), findsNothing);
+  });
+
   group('row mapping', () {
     test('tests and attempts map from database rows', () {
       final t = testFromRow({

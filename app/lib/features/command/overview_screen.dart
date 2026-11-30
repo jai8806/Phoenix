@@ -139,7 +139,6 @@ class _QuickActions extends ConsumerWidget {
     final user = ref.watch(authControllerProvider);
     final live = ref.watch(isLiveProvider);
     final c = Theme.of(context).colorScheme;
-    final command = user?.isCommand ?? false;
     final handlesQueries = live && (user?.canHandleQueries(toAllSeniors: true) ?? false);
     final waiting = handlesQueries ? (ref.watch(queryInboxProvider).value ?? const <AnonQuery>[]).where((q) => q.awaitingSenior).length : 0;
     final now = ref.watch(clockProvider)();
@@ -184,7 +183,7 @@ class _QuickActions extends ConsumerWidget {
           color: const Color(0xFF2E7D32),
           onTap: () => push(const ReportsScreen()),
         ),
-        if (command) ...[
+        ...[
           ActionTile(
             icon: Icons.table_view_outlined,
             label: 'Nominal roll',

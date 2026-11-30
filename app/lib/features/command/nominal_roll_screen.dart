@@ -140,18 +140,20 @@ class _NominalRollScreenState extends ConsumerState<NominalRollScreen> {
     final now = ref.watch(clockProvider)();
     final t = Theme.of(context).textTheme;
     final c = Theme.of(context).colorScheme;
-    if (me == null || !me.isCommand) {
+    if (me == null || me.unitId == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Nominal roll')),
-        body: const EmptyState(icon: Icons.lock_outline, title: 'ANO, CSUO and SUO only',
-            message: "Cadets' personal details (Aadhaar, bank, address) are kept to the unit's command."),
+        appBar: AppBar(title: Text(widget.forCampDocs ? 'Camp documents' : 'Nominal roll')),
+        body: const EmptyState(icon: Icons.lock_outline, title: 'Join your unit first',
+            message: "Nominal rolls and camp documents use your unit's cadet records."),
       );
     }
+    // Every cadet can make rolls and camp documents; only the ANO, CSUO and SUO change the records.
+    final canEdit = me.isCommand;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.forCampDocs ? 'Camp documents' : 'Nominal roll'),
         actions: [
-          IconButton(tooltip: 'Add a cadet', icon: const Icon(Icons.person_add_alt), onPressed: () => _edit(null)),
+          if (canEdit) IconButton(tooltip: 'Add a cadet', icon: const Icon(Icons.person_add_alt), onPressed: () => _edit(null)),
         ],
       ),
       body: async.when(
@@ -220,17 +222,21 @@ class _NominalRollScreenState extends ConsumerState<NominalRollScreen> {
                 ]),
                 const SizedBox(height: Space.sm),
                 Row(children: [
-                  Text('${shown.length} shown', style: t.labelMedium),
-                  const Spacer(),
+                  Expanded(child: Text('${shown.length} shown', style: t.labelMedium)),
                   TextButton(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                     onPressed: () => setState(() => _selected.addAll(shown.map((r) => r.id))),
                     child: const Text('Tick all shown'),
                   ),
-                  TextButton(onPressed: _selected.isEmpty ? null : () => setState(_selected.clear), child: const Text('Clear')),
+                  TextButton(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: _selected.isEmpty ? null : () => setState(_selected.clear),
+                    child: const Text('Clear'),
+                  ),
                 ]),
                 if (records.isEmpty)
                   const EmptyState(icon: Icons.badge_outlined, title: 'No cadet records yet',
-                      message: 'Run setup file 46 in Supabase, or add cadets with the + button.')
+                      message: 'Run setup file 46 in Supabase, or ask the CSUO / SUO to add cadets.')
                 else
                   ListCard(children: [
                     for (final r in shown)
@@ -244,7 +250,7 @@ class _NominalRollScreenState extends ConsumerState<NominalRollScreen> {
                           '${['1st', '2nd', '3rd'].elementAtOrNull(r.nccYear(now) - 1) ?? 'Batch ${r.enrolYear}'} year',
                           if (r.rank != 'CDT') r.rank,
                         ].join(' · ')),
-                        secondary: IconButton(tooltip: 'Edit ${r.name}', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(r)),
+                        secondary: canEdit ? IconButton(tooltip: 'Edit ${r.name}', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(r)) : null,
                         controlAffinity: ListTileControlAffinity.leading,
                       ),
                   ]),
@@ -603,7 +609,7 @@ class NominalRollCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final me = ref.watch(authControllerProvider);
-    if (me == null || !me.isCommand) return const SizedBox.shrink();
+    if (me == null || me.unitId == null) return const SizedBox.shrink();
     return Card(
       child: ListTile(
         leading: Icon(Icons.table_view, color: Theme.of(context).colorScheme.primary),
