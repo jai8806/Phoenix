@@ -87,39 +87,56 @@ Uint8List buildReportDocx(
     return id;
   }
 
-  String run(String text, {bool bold = false, int? size, bool italic = false}) {
-    final props = [
-      if (bold) '<w:b/>',
-      if (italic) '<w:i/>',
-      if (size != null) '<w:sz w:val="${size * 2}"/><w:szCs w:val="${size * 2}"/>',
-    ].join();
-    final lines = text.split('\n');
-    return [
-      for (final (i, l) in lines.indexed)
-        '<w:r>${props.isEmpty ? '' : '<w:rPr>$props</w:rPr>'}${i > 0 ? '<w:br/>' : ''}<w:t xml:space="preserve">${esc(l)}</w:t></w:r>',
-    ].join();
+  /// Text runs; ordinals ("31st") get a raised suffix as in the unit's reports.
+  String run(String text, {bool bold = false, num? size, bool italic = false}) {
+    String props({bool sup = false}) {
+      final p = [
+        if (bold) '<w:b/>',
+        if (italic) '<w:i/>',
+        if (size != null) '<w:sz w:val="${(size * 2).round()}"/><w:szCs w:val="${(size * 2).round()}"/>',
+        if (sup) '<w:vertAlign w:val="superscript"/>',
+      ].join();
+      return p.isEmpty ? '' : '<w:rPr>$p</w:rPr>';
+    }
+
+    String r(String t, {bool sup = false, bool br = false}) =>
+        '<w:r>${props(sup: sup)}${br ? '<w:br/>' : ''}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>';
+    final out = StringBuffer();
+    for (final (i, line) in text.split('\n').indexed) {
+      var first = true;
+      final matches = RegExp(r'(?<=\d)(st|nd|rd|th)\b').allMatches(line).toList();
+      var pos = 0;
+      for (final m in matches) {
+        out.write(r(line.substring(pos, m.start), br: i > 0 && first));
+        out.write(r(m[0]!, sup: true));
+        pos = m.end;
+        first = false;
+      }
+      out.write(r(line.substring(pos), br: i > 0 && first));
+    }
+    return out.toString();
   }
 
   String para(String runs, {String align = 'left', int after = 120, int before = 0, String extra = ''}) =>
       '<w:p><w:pPr><w:spacing w:before="$before" w:after="$after" w:line="252" w:lineRule="auto"/>'
       '<w:jc w:val="${align == 'justify' ? 'both' : align}"/>$extra</w:pPr>$runs</w:p>';
 
-  String text(String t, {bool bold = false, int size = 12, String align = 'justify', int after = 120, int before = 0}) =>
+  String text(String t, {bool bold = false, num size = 13, String align = 'justify', int after = 120, int before = 0}) =>
       para(run(t, bold: bold, size: size), align: align, after: after, before: before);
 
   const pageBreak = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 
-  String cell(String content, int widthTw, {bool bold = false, String align = 'center', bool shade = false, int cellSize = 11, int cellPad = 60}) =>
+  String cell(String content, int widthTw, {bool bold = false, String align = 'center', bool shade = false, num cellSize = 13, int cellPad = 60}) =>
       '<w:tc><w:tcPr><w:tcW w:w="$widthTw" w:type="dxa"/>${shade ? '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>' : ''}'
       '<w:vAlign w:val="center"/></w:tcPr>'
       '${para(run(content, bold: bold, size: cellSize), align: align, after: cellPad, before: cellPad)}</w:tc>';
 
-  String table(List<int> widths, List<List<String>> rows, {bool headerBold = true, List<String>? aligns, int size = 11, int pad = 60}) {
+  String table(List<int> widths, List<List<String>> rows, {bool headerBold = true, List<String>? aligns, num size = 13, num? headSize, int pad = 60}) {
     final grid = widths.map((w) => '<w:gridCol w:w="$w"/>').join();
     final body = [
       for (final (r, row) in rows.indexed)
         '<w:tr>${r == 0 ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}'
-            '${[for (final (c, v) in row.indexed) cell(v, widths[c], bold: headerBold && r == 0, align: aligns?[c] ?? 'center', cellSize: size, cellPad: pad)].join()}</w:tr>',
+            '${[for (final (c, v) in row.indexed) cell(v, widths[c], bold: headerBold && r == 0, align: aligns?[c] ?? 'center', cellSize: r == 0 ? (headSize ?? size) : size, cellPad: pad)].join()}</w:tr>',
     ].join();
     return '<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b)}" w:type="dxa"/><w:jc w:val="center"/>'
         '<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((s) => '<w:$s w:val="single" w:sz="6" w:space="0" w:color="000000"/>').join()}</w:tblBorders>'
@@ -127,7 +144,8 @@ Uint8List buildReportDocx(
         '<w:tblGrid>$grid</w:tblGrid>$body</w:tbl>';
   }
 
-  String heading(String t, {String align = 'left', int before = 240}) => text(t, bold: true, size: 15, align: align, after: 140, before: before);
+  String heading(String t, {String align = 'left', int before = 240}) =>
+      text(t, bold: true, size: align == 'center' ? 16 : 18, align: align, after: 140, before: before);
 
   final docRels = <String>[];
   final body = StringBuffer();
@@ -137,20 +155,20 @@ Uint8List buildReportDocx(
 
   // Cover
   body
-    ..write(text('NCC RVCE EVENT\nREPORT', bold: true, size: 30, align: 'center', before: 1250, after: 1150))
-    ..write(text(title, bold: true, size: 24, align: 'center', after: 820))
-    ..write(text('Venue', bold: true, size: 15, align: 'center', after: 160))
-    ..write(text([d.venue.trim(), d.city.trim()].where((x) => x.isNotEmpty).join(' '), size: 14, align: 'center', after: 560))
-    ..write(text('Date', bold: true, size: 15, align: 'center', after: 160))
-    ..write(text(date, size: 14, align: 'center', after: 620))
-    ..write(text('Academic Year', bold: true, size: 15, align: 'center', after: 160))
-    ..write(text(year.replaceAll('-', '–'), size: 14, align: 'center', after: 120))
+    ..write(text('NCC RVCE EVENT\nREPORT', bold: true, size: 30, align: 'center', before: 1150, after: 1050))
+    ..write(text(title, bold: true, size: 26.5, align: 'center', after: 760))
+    ..write(text('Venue', bold: true, size: 18, align: 'center', after: 140))
+    ..write(text([d.venue.trim(), d.city.trim()].where((x) => x.isNotEmpty).join(' '), size: 18, align: 'center', after: 520))
+    ..write(text('Date', bold: true, size: 18, align: 'center', after: 140))
+    ..write(text(date, size: 18, align: 'center', after: 560))
+    ..write(text('Academic Year', bold: true, size: 18, align: 'center', after: 140))
+    ..write(text(year.replaceAll('-', '–'), size: 18, align: 'center', after: 120))
     ..write(pageBreak);
 
   // Event details
   body
     ..write(heading('EVENT DETAILS:', align: 'center', before: 360))
-    ..write(table([3900, 5500], size: 12, pad: 110, [
+    ..write(table([3900, 5500], size: 15, headSize: 14.5, pad: 140, [
       ['Particulars', 'Details'],
       ['Organizer of the Activity', d.organizer],
       ['Activity Name', d.activityName],
@@ -176,7 +194,7 @@ Uint8List buildReportDocx(
       ..write(heading('OBJECTIVE'))
       ..write(text('The activity was undertaken to:', after: 80));
     for (final o in d.objectives) {
-      body.write(para(run('•\t$o', size: 12), align: 'justify', after: 40,
+      body.write(para(run('•\t$o', size: 13), align: 'justify', after: 40,
           extra: '<w:tabs><w:tab w:val="left" w:pos="1000"/></w:tabs><w:ind w:left="1000" w:hanging="360"/>'));
     }
   }
@@ -225,7 +243,7 @@ Uint8List buildReportDocx(
     body
       ..write(pageBreak)
       ..write(heading('ANNEXURE I (Itinerary of the Program):', align: 'center', before: 0))
-      ..write(table([1800, 1500, 6300], size: 11, pad: 60, [
+      ..write(table([1800, 1500, 6300], size: 13, headSize: 15, pad: 110, [
         ['Duration', 'Plan', 'Remarks'],
         for (final r in d.itinerary) [r.time, r.plan, r.remarks],
       ]));
@@ -236,7 +254,7 @@ Uint8List buildReportDocx(
     body
       ..write(pageBreak)
       ..write(heading('ANNEXURE II (Attendance):', align: 'center', before: 0))
-      ..write(table([900, 1300, 2900, 2700], size: 11, pad: 40, [
+      ..write(table([900, 1300, 2900, 2700], size: 13, pad: 75, [
         ['Serial No.', 'Rank', 'Name', 'Regimental Number'],
         for (final (i, p) in d.participants.indexed) ['${i + 1}', p.rank, p.name, p.regtNo],
       ]));
@@ -278,7 +296,7 @@ Uint8List buildReportDocx(
   const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
       '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>'
-      '<w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-IN"/></w:rPr></w:rPrDefault>'
+      '<w:sz w:val="26"/><w:szCs w:val="26"/><w:lang w:val="en-IN"/></w:rPr></w:rPrDefault>'
       '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="252" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
       '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
       '</w:styles>';
