@@ -12,6 +12,7 @@ import 'models/user.dart';
 import 'models/ustaad.dart';
 import '../domain/omr/progress.dart';
 import '../domain/parade_state.dart';
+import '../domain/practice.dart' show PracticeAnswer;
 import '../domain/precis_search.dart';
 
 /// Everything a signed-in member reads or writes for their unit.
@@ -100,6 +101,11 @@ abstract interface class UnitRepository {
 
   /// The signed-in cadet's own marks, newest first (matched by regimental number).
   Future<List<(CalendarEvent, Mark)>> myAttendance();
+
+  /// The signed-in cadet's practice answers, by question id.
+  Future<Map<String, PracticeAnswer>> practiceAnswers();
+  Future<void> savePracticeAnswers(Map<String, PracticeAnswer> answers);
+  Future<void> deletePracticeAnswers(Iterable<String> questionIds);
 
   // Anonymous queries -------------------------------------------------------
   /// Sends a query; nothing that names the asker is stored.
@@ -568,6 +574,46 @@ class SupabaseUnitRepository implements UnitRepository {
         }
         return out;
       }, 'load the attendance');
+
+  static final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+
+  @override
+  Future<Map<String, PracticeAnswer>> practiceAnswers() => _guard(() async {
+        final out = <String, PracticeAnswer>{};
+        const page = 1000;
+        for (var from = 0;; from += page) {
+          final rows = await _client
+              .from('practice_answers')
+              .select('question_id, correct, answered_at')
+              .eq('cadet_id', _user.id)
+              .order('question_id')
+              .range(from, from + page - 1);
+          for (final r in rows) {
+            out[r['question_id'] as String] = PracticeAnswer(r['correct'] as bool, _time(r['answered_at']));
+          }
+          if (rows.length < page) return out;
+        }
+      }, 'load your practice progress');
+
+  @override
+  Future<void> savePracticeAnswers(Map<String, PracticeAnswer> answers) => _guard(() async {
+        final rows = [
+          for (final e in answers.entries)
+            if (_uuid.hasMatch(e.key))
+              {'cadet_id': _user.id, 'question_id': e.key, 'correct': e.value.correct, 'answered_at': e.value.at.toUtc().toIso8601String()},
+        ];
+        for (var i = 0; i < rows.length; i += 500) {
+          await _client.from('practice_answers').upsert(rows.sublist(i, (i + 500).clamp(0, rows.length)), onConflict: 'cadet_id,question_id');
+        }
+      }, 'save your practice progress');
+
+  @override
+  Future<void> deletePracticeAnswers(Iterable<String> questionIds) => _guard(() async {
+        final ids = [for (final id in questionIds) if (_uuid.hasMatch(id)) id];
+        for (var i = 0; i < ids.length; i += 200) {
+          await _client.from('practice_answers').delete().eq('cadet_id', _user.id).inFilter('question_id', ids.sublist(i, (i + 200).clamp(0, ids.length)));
+        }
+      }, 'reset your practice progress');
 
   @override
   Future<List<(CalendarEvent, Mark)>> myAttendance() => _guard(() async {

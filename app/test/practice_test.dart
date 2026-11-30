@@ -48,4 +48,25 @@ void main() {
     expect(PracticeStats.of(pool, {'1': true, '2': true, '3': false}).complete, isTrue);
     expect(PracticeScope.parse('subject:Map Reading').key, 'subject:Map Reading');
   });
+
+  test('sync merge: newer answer wins either way, server-only answers arrive, resets delete old server rows', () {
+    final t0 = DateTime(2026, 11, 1), t1 = DateTime(2026, 11, 2), t2 = DateTime(2026, 11, 3);
+    final m = mergePractice(
+      local: {
+        'a': PracticeAnswer(true, t2), // answered here later: wins, pushed
+        'b': PracticeAnswer(false, t0), // older than the server: replaced
+        'c': PracticeAnswer(true, t1), // only here: pushed
+      },
+      server: {
+        'a': PracticeAnswer(false, t1),
+        'b': PracticeAnswer(true, t1),
+        'd': PracticeAnswer(true, t1), // only on the account (another device): arrives
+        'e': PracticeAnswer(false, t0), // reset here at t1: deleted, not brought back
+      },
+      resets: {'e': t1},
+    );
+    expect({for (final e in m.merged.entries) e.key: e.value.correct}, {'a': true, 'b': true, 'c': true, 'd': true});
+    expect(m.push.keys.toSet(), {'a', 'c'});
+    expect(m.delete, {'e'});
+  });
 }

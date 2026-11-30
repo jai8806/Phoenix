@@ -22,6 +22,7 @@ import 'package:phoenix/domain/precis_search.dart';
 import 'package:phoenix/domain/omr/exam_pattern.dart';
 import 'package:phoenix/domain/omr/progress.dart';
 import 'package:phoenix/domain/parade_state.dart';
+import 'package:phoenix/domain/practice.dart';
 import 'package:phoenix/features/cadet/diary_entry_screen.dart';
 import 'package:phoenix/features/cadet/edit_profile_screen.dart';
 
@@ -225,6 +226,14 @@ class FakeUnitRepo implements UnitRepository {
   @override
   Future<Map<String, Map<String, Mark>>> allAttendance() async =>
       {for (final e in marksByEvent.entries) e.key: Map.of(e.value)};
+
+  final practice = <String, PracticeAnswer>{};
+  @override
+  Future<Map<String, PracticeAnswer>> practiceAnswers() async => Map.of(practice);
+  @override
+  Future<void> savePracticeAnswers(Map<String, PracticeAnswer> answers) async => practice.addAll(answers);
+  @override
+  Future<void> deletePracticeAnswers(Iterable<String> questionIds) async => questionIds.forEach(practice.remove);
 
   List<(CalendarEvent, Mark)> myMarks = [];
   @override
@@ -1418,6 +1427,40 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Completed'), findsOneWidget);
+  });
+
+  testWidgets('practice progress syncs: answers from another device show, new answers go to the account', (tester) async {
+    final repo = FakeUnitRepo()
+      ..bank.addAll([
+        Question(id: 'm1', subject: 'Map Reading (MR)', prompt: 'How many cardinal points?', options: const ['Two', 'Four'], correctIndex: 1),
+        Question(id: 'm2', subject: 'MR II', prompt: 'A spur is a', options: const ['Ridge projection', 'River'], correctIndex: 0),
+        Question(id: 'm3', subject: 'Map Reading', prompt: 'Grid north is', options: const ['On the map', 'Magnetic'], correctIndex: 0),
+      ])
+      ..practice.addAll({
+        'm1': PracticeAnswer(true, DateTime(2026, 11, 20)),
+        'm2': PracticeAnswer(false, DateTime(2026, 11, 20)),
+      });
+    final (c, _) = await pumpLive(tester, csuoUser, repo: repo, size: const Size(420, 1000));
+    c.read(practiceProgressProvider); // first use starts the sync
+    await tester.pumpAndSettle();
+    expect(c.read(practiceProgressProvider), {'m1': true, 'm2': false});
+    c.read(routerProvider).push(Routes.subject('Map Reading'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 3 done'), findsOneWidget);
+    await tester.tap(find.text('Continue · 1 left'));
+    await tester.pumpAndSettle();
+    expect(find.text('Grid north is'), findsOneWidget);
+    await tester.tap(find.text('On the map'));
+    await tester.pumpAndSettle();
+    expect(repo.practice['m3']?.correct, isTrue);
+    // Starting the section again clears the account too.
+    await tester.tap(find.text('Finish'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start this section again'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start again'));
+    await tester.pumpAndSettle();
+    expect(repo.practice, isEmpty);
   });
 
   group('row mapping', () {

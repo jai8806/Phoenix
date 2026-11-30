@@ -10,6 +10,7 @@ import '../domain/eligibility.dart';
 import '../domain/hosted_tests.dart';
 import '../domain/omr/progress.dart';
 import '../domain/parade_state.dart' show Mark;
+import '../domain/practice.dart' show PracticeAnswer, mergePractice;
 import 'auth_repository.dart';
 import 'demo/demo_data.dart';
 import 'models/cadet_record.dart';
@@ -891,35 +892,108 @@ final myAttendanceProvider = FutureProvider.autoDispose<List<(CalendarEvent, Mar
 // ---------------------------------------------------------------------------
 
 /// Question id -> whether the cadet's latest answer was right. Kept on the
-/// device, so a subject can be finished over several sittings.
+/// device (works offline) and synced with the cadet's account, so a subject
+/// started on the phone can be finished on a laptop. Latest answer wins.
 final practiceProgressProvider =
     NotifierProvider<PracticeProgressController, Map<String, bool>>(PracticeProgressController.new);
 
 class PracticeProgressController extends Notifier<Map<String, bool>> {
-  static const _key = 'practice_progress_v1';
+  static const _key = 'practice_progress_v2';
+  static const _oldKey = 'practice_progress_v1';
+  static const _resetsKey = 'practice_resets_v1';
+
+  Map<String, PracticeAnswer> _answers = {};
+  Map<String, DateTime> _resets = {};
+  Future<void>? _syncing;
 
   @override
   Map<String, bool> build() {
-    final raw = ref.read(sharedPreferencesProvider)?.getString(_key);
-    if (raw == null) return const {};
+    final repo = ref.watch(unitRepositoryProvider);
+    _load();
+    if (repo != null) Future.microtask(sync);
+    return _view();
+  }
+
+  Map<String, bool> _view() => {for (final e in _answers.entries) e.key: e.value.correct};
+  DateTime _now() => ref.read(clockProvider)();
+
+  void _load() {
+    final prefs = ref.read(sharedPreferencesProvider);
+    _answers = {};
+    _resets = {};
     try {
-      return {for (final e in (jsonDecode(raw) as Map).entries) e.key as String: e.value as bool};
+      final raw = prefs?.getString(_key);
+      if (raw != null) {
+        for (final e in (jsonDecode(raw) as Map).entries) {
+          final v = e.value as List;
+          _answers[e.key as String] = PracticeAnswer(v[0] as bool, DateTime.fromMillisecondsSinceEpoch((v[1] as num).toInt()));
+        }
+      } else {
+        // Progress saved before syncing existed: keep it, as the oldest answers.
+        final old = prefs?.getString(_oldKey);
+        if (old != null) {
+          for (final e in (jsonDecode(old) as Map).entries) {
+            _answers[e.key as String] = PracticeAnswer(e.value as bool, DateTime(2026));
+          }
+        }
+      }
+      final resets = prefs?.getString(_resetsKey);
+      if (resets != null) {
+        for (final e in (jsonDecode(resets) as Map).entries) {
+          _resets[e.key as String] = DateTime.fromMillisecondsSinceEpoch((e.value as num).toInt());
+        }
+      }
     } catch (_) {
-      return const {};
+      _answers = {};
     }
   }
 
-  void _save() => ref.read(sharedPreferencesProvider)?.setString(_key, jsonEncode(state));
-
-  void record(String questionId, bool right) {
-    state = {...state, questionId: right};
-    _save();
+  void _save() {
+    final prefs = ref.read(sharedPreferencesProvider);
+    prefs?.setString(_key, jsonEncode({
+      for (final e in _answers.entries) e.key: [e.value.correct, e.value.at.millisecondsSinceEpoch],
+    }));
+    prefs?.setString(_resetsKey, jsonEncode({for (final e in _resets.entries) e.key: e.value.millisecondsSinceEpoch}));
   }
 
-  /// Start a set again: forget these questions.
+  /// Merge with the account: take newer answers from it, send newer ones to it.
+  Future<void> sync() => _syncing ??= _sync().whenComplete(() => _syncing = null);
+
+  Future<void> _sync() async {
+    final repo = ref.read(unitRepositoryProvider);
+    if (repo == null) return;
+    try {
+      final server = await repo.practiceAnswers();
+      final m = mergePractice(local: _answers, server: server, resets: _resets);
+      _answers = m.merged;
+      state = _view();
+      _save();
+      if (m.push.isNotEmpty) await repo.savePracticeAnswers(m.push);
+      if (m.delete.isNotEmpty) await repo.deletePracticeAnswers(m.delete);
+    } catch (_) {
+      // Offline or setup 54 not run yet: the device copy still works; try next time.
+    }
+  }
+
+  void record(String questionId, bool right) {
+    final a = PracticeAnswer(right, _now());
+    _answers = {..._answers, questionId: a};
+    _resets.remove(questionId);
+    state = _view();
+    _save();
+    ref.read(unitRepositoryProvider)?.savePracticeAnswers({questionId: a}).then((_) {}, onError: (_) {});
+  }
+
+  /// Start a set again: forget these questions here and on the account.
   void reset(Iterable<String> questionIds) {
     final drop = questionIds.toSet();
-    state = {for (final e in state.entries) if (!drop.contains(e.key)) e.key: e.value};
+    final now = _now();
+    _answers = {for (final e in _answers.entries) if (!drop.contains(e.key)) e.key: e.value};
+    for (final id in drop) {
+      _resets[id] = now;
+    }
+    state = _view();
     _save();
+    ref.read(unitRepositoryProvider)?.deletePracticeAnswers(drop).then((_) {}, onError: (_) {});
   }
 }

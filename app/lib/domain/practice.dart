@@ -67,3 +67,35 @@ class PracticeStats {
   double get fraction => total == 0 ? 0 : done / total;
   int get rightPercent => done == 0 ? 0 : (right * 100 / done).round();
 }
+
+/// A cadet's latest answer to a practice question.
+class PracticeAnswer {
+  const PracticeAnswer(this.correct, this.at);
+  final bool correct;
+  final DateTime at;
+}
+
+/// What a sync should change: entries to take from the server, to send to it,
+/// and server rows to delete because the section was started again since.
+({Map<String, PracticeAnswer> merged, Map<String, PracticeAnswer> push, Set<String> delete}) mergePractice({
+  required Map<String, PracticeAnswer> local,
+  required Map<String, PracticeAnswer> server,
+  required Map<String, DateTime> resets,
+}) {
+  final merged = Map.of(local);
+  final delete = <String>{};
+  for (final e in server.entries) {
+    final reset = resets[e.key];
+    if (reset != null && !e.value.at.isAfter(reset)) {
+      delete.add(e.key);
+      continue;
+    }
+    final l = merged[e.key];
+    if (l == null || e.value.at.isAfter(l.at)) merged[e.key] = e.value;
+  }
+  final push = <String, PracticeAnswer>{
+    for (final e in merged.entries)
+      if (server[e.key] == null || e.value.at.isAfter(server[e.key]!.at)) e.key: e.value,
+  };
+  return (merged: merged, push: push, delete: delete);
+}
