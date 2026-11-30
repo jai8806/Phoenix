@@ -240,7 +240,7 @@ class SupabaseUnitRepository implements UnitRepository {
 
   @override
   Future<void> addEvent(CalendarEvent e) => _guard(() async {
-        await _client.from('calendar_events').insert({
+        final row = {
           'unit_id': _unitId,
           'title': e.title,
           'kind': e.kind.name,
@@ -253,7 +253,21 @@ class SupabaseUnitRepository implements UnitRepository {
           'respond_by': e.respondBy?.toUtc().toIso8601String(),
           if (e.trainingType != null) 'training_type': e.trainingType,
           if (!e.forAllYears) 'for_years': e.forYears,
-        });
+        };
+        try {
+          await _client.from('calendar_events').insert(row);
+        } on PostgrestException catch (err) {
+          // A database without setup 53 (no training kind or columns): save it as
+          // an event and keep the training type and years in its details.
+          final behind = e.kind == EventKind.training &&
+              (_missingColumn(err) || err.code == '23514' || err.message.contains('kind_check'));
+          if (!behind) rethrow;
+          await _client.from('calendar_events').insert({
+            ...row..remove('training_type')..remove('for_years'),
+            'kind': EventKind.event.name,
+            'details': [trainingMarker(e), if ((e.details ?? '').trim().isNotEmpty) e.details!.trim()].join('\n'),
+          });
+        }
       }, 'add the event');
 
   @override
@@ -974,19 +988,37 @@ EventResponse responseFromRow(Map<String, dynamic> r) {
   );
 }
 
-CalendarEvent eventFromRow(Map<String, dynamic> r) => CalendarEvent(
-      id: r['id'] as String,
-      title: r['title'] as String,
-      kind: EventKind.values.firstWhere((k) => k.name == r['kind'], orElse: () => EventKind.event),
-      startsAt: _time(r['starts_at']),
-      endsAt: r['ends_at'] == null ? null : _time(r['ends_at']),
-      location: r['location'] as String?,
-      details: r['details'] as String?,
-      needsResponse: r['needs_response'] as bool? ?? false,
-      respondBy: r['respond_by'] == null ? null : _time(r['respond_by']),
-      trainingType: r['training_type'] as String?,
-      forYears: (r['for_years'] as List?)?.map((y) => (y as num).toInt()).toList(),
-    );
+CalendarEvent eventFromRow(Map<String, dynamic> r) {
+  final marker = parseTrainingMarker(r['details'] as String?);
+  final kind = EventKind.values.firstWhere((k) => k.name == r['kind'], orElse: () => EventKind.event);
+  return CalendarEvent(
+    id: r['id'] as String,
+    title: r['title'] as String,
+    kind: marker != null && kind == EventKind.event ? EventKind.training : kind,
+    startsAt: _time(r['starts_at']),
+    endsAt: r['ends_at'] == null ? null : _time(r['ends_at']),
+    location: r['location'] as String?,
+    details: marker != null ? marker.rest : r['details'] as String?,
+    needsResponse: r['needs_response'] as bool? ?? false,
+    respondBy: r['respond_by'] == null ? null : _time(r['respond_by']),
+    trainingType: r['training_type'] as String? ?? marker?.type,
+    forYears: (r['for_years'] as List?)?.map((y) => (y as num).toInt()).toList() ?? marker?.years,
+  );
+}
+
+/// "[training: IDSSC training | years: 2,3]": how a training session is kept
+/// in an event's details when the database has no training columns yet.
+String trainingMarker(CalendarEvent e) =>
+    '[training: ${e.trainingType ?? e.title} | years: ${e.forAllYears ? 'all' : e.forYears!.join(',')}]';
+
+({String type, List<int>? years, String? rest})? parseTrainingMarker(String? details) {
+  if (details == null) return null;
+  final m = RegExp(r'^\[training: (.+?) \| years: ([^\]]+)\]\n?').firstMatch(details);
+  if (m == null) return null;
+  final ys = m[2]!.trim() == 'all' ? null : [for (final y in m[2]!.split(',')) ?int.tryParse(y.trim())];
+  final rest = details.substring(m.end).trim();
+  return (type: m[1]!.trim(), years: ys, rest: rest.isEmpty ? null : rest);
+}
 
 const _sessionDb = {
   SessionType.drill: 'drill',

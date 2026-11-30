@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/data/models/cadet_record.dart';
 import 'package:phoenix/data/models/comms.dart';
 import 'package:phoenix/domain/parade_state.dart';
+import 'package:phoenix/data/unit_repository.dart';
 import 'package:phoenix/domain/training.dart';
 
 CadetRecord cadet(String id, int enrol, {String wing = 'SD'}) =>
@@ -93,5 +94,22 @@ void main() {
     expect(text, contains('SWs: 00 present, 00 absent, 1 excused'));
     expect(text, contains('*Total present: 1 of 2*'));
     expect(text, contains('*Excused (1)*\n1st yr SWs: CADET D'));
+  });
+
+  test('a training session saved on an older database comes back as a training session', () {
+    final e = session('t1', 2, years: [2, 3]);
+    final row = {
+      'id': 't1', 'title': 'IDSSC training', 'kind': 'event', 'starts_at': '2026-11-02T01:30:00Z',
+      'details': '${trainingMarker(e)}\nReport in PT kit',
+    };
+    final back = eventFromRow(row);
+    expect(back.kind, EventKind.training);
+    expect(back.trainingType, 'IDSSC training');
+    expect(back.forYears, [2, 3]);
+    expect(back.details, 'Report in PT kit');
+    final all = eventFromRow({...row, 'details': trainingMarker(session('t2', 2))});
+    expect((all.forAllYears, all.details), (true, null));
+    // Ordinary events are untouched.
+    expect(eventFromRow({...row, 'details': 'Bring ID cards'}).kind, EventKind.event);
   });
 }

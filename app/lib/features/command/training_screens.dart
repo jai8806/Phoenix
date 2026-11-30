@@ -8,6 +8,7 @@ import '../../core/theme/tokens.dart';
 import '../../data/models/cadet_record.dart';
 import '../../data/models/comms.dart';
 import '../../data/providers.dart';
+import '../../data/unit_repository.dart';
 import '../../domain/parade_state.dart';
 import '../../domain/training.dart';
 import '../../domain/xlsx.dart';
@@ -42,7 +43,7 @@ Future<void> startTrainingSession(BuildContext context, WidgetRef ref) async {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text("Couldn't start the session: $e. If this keeps happening, ask the admin to run setup file 53.")));
+            content: Text("Couldn't start the session. ${e is UnitDataFailure ? e.message : '$e'}")));
       }
       return;
     }
