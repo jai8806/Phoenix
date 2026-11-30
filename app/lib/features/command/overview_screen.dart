@@ -9,6 +9,7 @@ import '../../core/theme/tokens.dart';
 import '../../data/models/user.dart';
 import '../../data/models/queries.dart';
 import '../../data/providers.dart';
+import '../shared/update_banner.dart';
 import '../shared/widgets.dart';
 import 'parade_state_screen.dart';
 import 'nominal_roll_screen.dart';
@@ -25,6 +26,7 @@ class OverviewScreen extends ConsumerWidget {
 
     return PageBody(children: [
       const _CommandHeader(),
+      const UpdateBanner(),
       if (!live) ...[
         const SizedBox(height: Space.sm),
         const Align(alignment: Alignment.centerLeft, child: DemoBadge(text: 'Sample unit')),

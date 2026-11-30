@@ -1,7 +1,7 @@
 name: phoenix
 description: "Phoenix — the go-to app for NCC cadets and their units."
 publish_to: 'none'
-version: 0.18.1+27
+version: 0.18.2+28
 
 environment:
   sdk: ^3.14.0
@@ -25,6 +25,7 @@ dependencies:
   shared_preferences: ^2.5.6
   supabase_flutter: ^2.18.3
   url_launcher: ^6.3.3
+  http: ^1.2.0
   xml: ^7.1.0
 
 dev_dependencies:
