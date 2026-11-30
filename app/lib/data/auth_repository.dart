@@ -10,6 +10,35 @@ import 'models/user.dart';
 /// Configuration → Redirect URLs.
 const authRedirectUrl = 'app.phoenixcadet.phoenix://login-callback';
 
+/// What to tell a cadet when signing in fails, by Supabase Auth error code.
+String signInMessage(String? code, String message) => switch (code) {
+      'email_not_confirmed' => 'Confirm your email address first: open the link we sent you, then sign in. '
+          'No email? Ask your CSUO / SUO to confirm your account.',
+      'invalid_credentials' => 'Wrong email or password. Check them and try again.',
+      'over_request_rate_limit' => 'Too many tries just now. Wait a minute, then try again.',
+      'user_banned' => 'This account has been blocked. Ask your CSUO / SUO.',
+      _ => _withReason("We couldn't sign you in.", code, message),
+    };
+
+/// What to tell a cadet when creating an account fails, by Supabase Auth error code.
+String signUpMessage(String? code, String message) => switch (code) {
+      'user_already_exists' || 'email_exists' => 'An account with this email already exists. Sign in instead.',
+      'weak_password' => 'Choose a longer password: at least 8 characters, mixing letters and numbers.',
+      'email_address_invalid' => 'That email address doesn\'t look right. Check it and try again.',
+      'over_email_send_rate_limit' || 'email_address_not_authorized' =>
+        'Sign-ups are paused: the unit\'s confirmation emails are switched on but email sending isn\'t set up. '
+            'Tell your CSUO / SUO (they need to turn off "Confirm email" in Supabase).',
+      'signup_disabled' => 'New accounts are switched off right now. Ask your CSUO / SUO.',
+      'over_request_rate_limit' => 'Too many tries just now. Wait a minute, then try again.',
+      _ => _withReason("We couldn't create your account.", code, message),
+    };
+
+String _withReason(String lead, String? code, String message) {
+  final m = message.trim();
+  if (m.isEmpty || m.length > 160) return '$lead Check your connection and try again.';
+  return '$lead $m${code == null ? '' : ' ($code)'}';
+}
+
 abstract interface class AuthRepository {
   bool get isDemo;
 
@@ -103,9 +132,7 @@ class SupabaseAuthRepository implements AuthRepository {
       final res = await _client.auth.signInWithPassword(email: email, password: password);
       return await _loadProfile(res.user!.id);
     } on AuthException catch (e) {
-      throw AuthFailure(e.code == 'email_not_confirmed'
-          ? 'Confirm your email address first: open the link we sent you, then sign in.'
-          : "We couldn't sign you in. Check your email and password, then try again.");
+      throw AuthFailure(signInMessage(e.code, e.message));
     }
   }
 
@@ -121,11 +148,7 @@ class SupabaseAuthRepository implements AuthRepository {
       if (res.session == null || res.user == null) return null; // email confirmation pending
       return await _loadProfile(res.user!.id);
     } on AuthException catch (e) {
-      throw AuthFailure(switch (e.code) {
-        'user_already_exists' || 'email_exists' => 'An account with this email already exists. Sign in instead.',
-        'weak_password' => 'Choose a longer password: at least 8 characters, mixing letters and numbers.',
-        _ => "We couldn't create your account. Check your details and try again.",
-      });
+      throw AuthFailure(signUpMessage(e.code, e.message));
     }
   }
 
@@ -157,11 +180,21 @@ class SupabaseAuthRepository implements AuthRepository {
   }
 
   Future<AppUser> _loadProfile(String id) async {
-    final row = await _client
-        .from('profiles')
-        .select('id, full_name, role, rank, appointment, regimental_no, wing, division, training_year, unit_id, units(name)')
-        .eq('id', id)
-        .single();
-    return appUserFromRow(row);
+    const full = 'id, full_name, role, rank, appointment, regimental_no, wing, division, training_year, unit_id, units(name)';
+    const basic = 'id, full_name, role, rank, regimental_no, wing, division, training_year, unit_id, units(name)';
+    try {
+      try {
+        return appUserFromRow(await _client.from('profiles').select(full).eq('id', id).single());
+      } on PostgrestException catch (e) {
+        // A database that hasn't had the appointments update yet.
+        if (e.code != '42703' && !e.message.contains('appointment')) rethrow;
+        return appUserFromRow(await _client.from('profiles').select(basic).eq('id', id).single());
+      }
+    } on PostgrestException catch (e) {
+      throw AuthFailure(e.code == 'PGRST116'
+          ? 'Your account exists but its cadet profile is missing. Ask your CSUO / SUO to check the backend.'
+          : "Signed in, but we couldn't load your profile. Check your connection and try again.");
+    }
   }
+
 }
