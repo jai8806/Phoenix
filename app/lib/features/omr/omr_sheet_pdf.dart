@@ -33,6 +33,7 @@ Future<Uint8List> buildOmrSheetPdf({
         double y(double v) => h - v * mm;
         void text(String s, double xMm, double yMm, double pt, {PdfFont? font, String align = 'left', PdfColor color = PdfColors.black}) {
           final f = font ?? regular;
+          s = pdfSafeText(s);
           final w = f.stringMetrics(s).width * pt;
           final dx = align == 'center' ? w / 2 : (align == 'right' ? w : 0);
           g
@@ -202,3 +203,24 @@ Future<Uint8List> buildOmrSheetPdf({
 
 /// "PHX-01A2F"
 String formatSheetCode(int code) => 'PHX-${code.toRadixString(16).toUpperCase().padLeft(4, '0')}';
+
+/// The sheet is drawn in the PDF's built-in Helvetica, which only has Latin-1
+/// characters: dashes, curly quotes and the like are swapped for plain ones,
+/// and anything else it can't draw (Hindi, emoji) is left out, so a title can
+/// never stop the sheet from printing.
+String pdfSafeText(String s) {
+  const swaps = {
+    '\u2013': '-', '\u2014': '-', '\u2212': '-', '\u2018': "'", '\u2019': "'",
+    '\u201C': '"', '\u201D': '"', '\u2026': '...', '\u2022': '\u00B7', '\u20B9': 'Rs ',
+  };
+  final out = StringBuffer();
+  for (final ch in s.split('')) {
+    final r = swaps[ch];
+    if (r != null) {
+      out.write(r);
+    } else if (ch.codeUnitAt(0) <= 0xFF) {
+      out.write(ch);
+    }
+  }
+  return out.toString().replaceAll(RegExp(r' {2,}'), ' ').trim();
+}

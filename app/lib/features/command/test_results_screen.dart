@@ -220,8 +220,15 @@ class _OmrControlsState extends ConsumerState<_OmrControls> {
   Future<void> _print() async {
     final t = widget.test;
     final pattern = ExamPattern.byId(t.pattern ?? 'bcert');
-    final bytes = await buildOmrSheetPdf(pattern: pattern, sheetCode: t.sheetCode ?? 0, testTitle: t.title);
-    await Printing.sharePdf(bytes: bytes, filename: 'OMR ${t.title}.pdf');
+    try {
+      final bytes = await buildOmrSheetPdf(pattern: pattern, sheetCode: t.sheetCode ?? 0, testTitle: t.title);
+      await Printing.sharePdf(bytes: bytes, filename: 'OMR ${t.title}.pdf');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text("Couldn't make the OMR sheet: $e")));
+    }
   }
 
   Future<void> _start() async {
