@@ -11,6 +11,7 @@ import 'package:phoenix/app.dart';
 import 'package:phoenix/core/router/app_router.dart';
 import 'package:phoenix/data/models/cadet_record.dart';
 import 'package:phoenix/data/models/comms.dart';
+import 'package:phoenix/data/models/diary.dart';
 import 'package:phoenix/data/models/test.dart';
 import 'package:phoenix/data/models/user.dart';
 import 'package:phoenix/data/precis_pack.dart';
@@ -70,6 +71,13 @@ const _passages = [
 FakeUnitRepo _repo() {
   final r = FakeUnitRepo();
   r.bank.addAll(_bank);
+  r.diaryList.addAll([
+    DiaryEntry(id: 'd1', type: SessionType.drill, date: now.subtract(const Duration(days: 1)), durationMinutes: 90,
+        wentWell: 'Slow march stayed in step', toImprove: 'Arm swing to shoulder height'),
+    DiaryEntry(id: 'd2', type: SessionType.pt, date: now.subtract(const Duration(days: 3)), durationMinutes: 45, wentWell: '2.4 km in 11 min'),
+    DiaryEntry(id: 'd3', type: SessionType.mapReading, date: now.subtract(const Duration(days: 6)), durationMinutes: 60,
+        wentWell: 'Six-figure grid references', toImprove: 'Setting the map with a compass'),
+  ]);
   r.announcementsList
     ..clear()
     ..add(Announcement(id: 'x1', title: 'ATC Mysuru: names by Friday', body: 'Cadets going to ATC give your names to the CQMS by Friday.',
@@ -163,6 +171,30 @@ void main() {
     await tester.tap(find.byTooltip('Send'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('start', (tester) async {
+    await tester.runAsync(() async {
+      await _font('Inter', 'assets/fonts/Inter.ttf');
+      await _font('BarlowCondensed', 'assets/fonts/BarlowCondensed-Bold.ttf');
+      await _font('MaterialIcons', '/opt/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    });
+    tester.view.physicalSize = const Size(1179, 2556);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    for (final (name, user) in [('01_sign_in', null), ('02_join_unit', const AppUser(id: 'u9', fullName: 'New Cadet', role: AppRole.cadet))]) {
+      final c = ProviderContainer(overrides: [
+        authRepositoryProvider.overrideWithValue(LiveAuth(user ?? cadetUser)),
+        initialUserProvider.overrideWithValue(user),
+        unitRepositoryFactoryProvider.overrideWithValue((_) => _repo()),
+        clockProvider.overrideWithValue(() => now),
+      ]);
+      await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const PhoenixApp()));
+      await tester.pumpAndSettle();
+      await shot(tester, name);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    }
+  }, skip: !on);
 
   testWidgets('cadet', (tester) async {
     final (c, _) = await start(tester, cadetUser);
