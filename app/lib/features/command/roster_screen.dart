@@ -48,6 +48,17 @@ class _RosterScreenState extends ConsumerState<RosterScreen> {
           prefixIcon: Icon(Icons.search),
         ),
       ),
+      if (live && (me?.isCommand ?? false)) ...[
+        const SizedBox(height: Space.sm),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: _addName,
+            icon: const Icon(Icons.person_add_alt),
+            label: const Text('Add a name to the sign-up list'),
+          ),
+        ),
+      ],
       const SizedBox(height: Space.sm),
       Row(children: [
         Expanded(
@@ -83,6 +94,13 @@ class _RosterScreenState extends ConsumerState<RosterScreen> {
             ),
         ]),
     ]);
+  }
+
+  Future<void> _addName() async {
+    final added = await showDialog<String>(context: context, builder: (_) => const _AddNameDialog());
+    if (added != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$added can now pick their name and join.')));
+    }
   }
 
   Future<void> _edit(AppUser m) async {
@@ -185,6 +203,39 @@ class _EditMemberSheetState extends ConsumerState<_EditMemberSheet> {
     }
   }
 
+  Future<void> _unlink() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unlink this name?'),
+        content: Text(
+          '${widget.member.fullName} will be asked to pick their name again the next time they open Phoenix, '
+          'and the name becomes free for the right cadet.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Unlink')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref.read(membersProvider.notifier).unlinkRosterName(widget.member);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
@@ -256,7 +307,92 @@ class _EditMemberSheetState extends ConsumerState<_EditMemberSheet> {
           width: double.infinity,
           child: FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save changes')),
         ),
+        if (ref.watch(isLiveProvider)) ...[
+          const SizedBox(height: Space.sm),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton.icon(
+              onPressed: _saving ? null : _unlink,
+              icon: const Icon(Icons.link_off),
+              label: const Text('Picked the wrong name? Unlink it'),
+            ),
+          ),
+        ],
       ]),
+    );
+  }
+}
+
+/// Adds a cadet missing from the sign-up nominal roll. Pops the name added.
+class _AddNameDialog extends ConsumerStatefulWidget {
+  const _AddNameDialog();
+
+  @override
+  ConsumerState<_AddNameDialog> createState() => _AddNameDialogState();
+}
+
+class _AddNameDialogState extends ConsumerState<_AddNameDialog> {
+  final _name = TextEditingController();
+  Division _division = Division.sd;
+  int _year = 1;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (name.length < 2) {
+      setState(() => _error = 'Enter the cadet\'s full name.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref.read(membersProvider.notifier).addRosterName(fullName: name, division: _division, trainingYear: _year);
+      if (mounted) Navigator.pop(context, name);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add a name'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(
+          controller: _name,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(labelText: 'Full name', errorText: _error),
+        ),
+        const SizedBox(height: Space.md),
+        Wrap(spacing: Space.sm, children: [
+          for (final d in [Division.sd, Division.sw])
+            ChoiceChip(label: Text(d.name.toUpperCase()), selected: _division == d, onSelected: (_) => setState(() => _division = d)),
+        ]),
+        const SizedBox(height: Space.sm),
+        Wrap(spacing: Space.sm, children: [
+          for (final y in [1, 2, 3])
+            ChoiceChip(label: Text('Year $y'), selected: _year == y, onSelected: (_) => setState(() => _year = y)),
+        ]),
+      ]),
+      actions: [
+        TextButton(onPressed: _saving ? null : () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Adding…' : 'Add')),
+      ],
     );
   }
 }

@@ -176,6 +176,12 @@ abstract interface class UnitRepository {
 
   /// ANO only: change a member's role or rank.
   Future<void> updateMember(String id, {required AppRole role, String? rank, Appointment? appointment});
+
+  /// CSUO / SUO / ANO: free a name someone picked by mistake. They pick again.
+  Future<void> unlinkRosterName(String memberId);
+
+  /// CSUO / SUO / ANO: add a cadet missing from the sign-up nominal roll.
+  Future<void> addRosterName({required String fullName, required Division division, required int trainingYear});
 }
 
 /// Thrown with a message that is safe to show.
@@ -952,6 +958,31 @@ class SupabaseUnitRepository implements UnitRepository {
         // Row-level security turns a forbidden update into "no rows changed".
         if (rows.isEmpty) throw const UnitDataFailure('Only the ANO, CSUO or SUO can change roles and appointments.');
       }, 'update the cadet');
+
+  @override
+  Future<void> unlinkRosterName(String memberId) => _guard(() async {
+        final rows = await _client.from('profiles').update({'roster_id': null}).eq('id', memberId).select('id');
+        if (rows.isEmpty) throw const UnitDataFailure('Only the ANO, CSUO or SUO can unlink a name.');
+      }, 'unlink the name');
+
+  @override
+  Future<void> addRosterName({required String fullName, required Division division, required int trainingYear}) =>
+      _guard(() async {
+        try {
+          await _client.from('unit_roster').insert({
+            'unit_id': _unitId,
+            'full_name': fullName.trim(),
+            'division': division.name,
+            'training_year': trainingYear,
+          });
+        } on PostgrestException catch (e) {
+          if (e.code == '23505') throw const UnitDataFailure('That name is already on the nominal roll.');
+          if (e.code == '42P01' || e.message.contains('unit_roster')) {
+            throw const UnitDataFailure('The sign-up nominal roll is not set up yet. Run setup file 59.');
+          }
+          rethrow;
+        }
+      }, 'add the name');
 
   @override
   Future<UstaadReply> askUstaad(String question,

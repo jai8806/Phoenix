@@ -12,6 +12,7 @@ import 'package:phoenix/core/router/app_router.dart';
 import 'package:phoenix/data/models/cadet_record.dart';
 import 'package:phoenix/data/models/comms.dart';
 import 'package:phoenix/data/models/diary.dart';
+import 'package:phoenix/data/models/sign_up_roster.dart';
 import 'package:phoenix/data/models/test.dart';
 import 'package:phoenix/data/models/user.dart';
 import 'package:phoenix/data/precis_pack.dart';
@@ -183,7 +184,7 @@ void main() {
     addTearDown(tester.view.reset);
     for (final (name, user) in [('01_sign_in', null), ('02_join_unit', const AppUser(id: 'u9', fullName: 'New Cadet', role: AppRole.cadet))]) {
       final c = ProviderContainer(overrides: [
-        authRepositoryProvider.overrideWithValue(LiveAuth(user ?? cadetUser)),
+        authRepositoryProvider.overrideWithValue(_RosterAuth(user ?? cadetUser)),
         initialUserProvider.overrideWithValue(user),
         unitRepositoryFactoryProvider.overrideWithValue((_) => _repo()),
         clockProvider.overrideWithValue(() => now),
@@ -191,6 +192,19 @@ void main() {
       await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const PhoenixApp()));
       await tester.pumpAndSettle();
       await shot(tester, name);
+      if (user != null) {
+        await tester.enterText(find.byType(TextField), 'ABCD1234');
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await shot(tester, '02b_pick_name');
+        await tester.tap(find.text('Kiran Rao'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('SGT'));
+        await tester.pumpAndSettle();
+        await shot(tester, '02c_confirm_name');
+      }
       await tester.pumpWidget(const SizedBox());
       c.dispose();
     }
@@ -288,4 +302,20 @@ void main() {
     c.read(routerProvider).go(Routes.commandCalendar);
     await shot(tester, '34_calendar');
   }, skip: !on);
+}
+
+/// Sample nominal roll for the sign-up screenshots (made-up names).
+class _RosterAuth extends LiveAuth {
+  _RosterAuth(super.user);
+
+  @override
+  Future<List<RosterChoice>> rosterChoices({String? code}) async => const [
+        RosterChoice(id: 'a', fullName: 'Aarav Sharma', division: Division.sd, trainingYear: 3, rank: 'CSUO', appointment: Appointment.csuo),
+        RosterChoice(id: 'b', fullName: 'Diya Menon', division: Division.sw, trainingYear: 3, rank: 'JUO', appointment: Appointment.juo),
+        RosterChoice(id: 'c', fullName: 'Kiran Rao', division: Division.sd, trainingYear: 3),
+        RosterChoice(id: 'd', fullName: 'Meera Nair', division: Division.sw, trainingYear: 2),
+        RosterChoice(id: 'e', fullName: 'Rohan Gowda', division: Division.sd, trainingYear: 2),
+        RosterChoice(id: 'f', fullName: 'Ananya Iyer', division: Division.sw, trainingYear: 1),
+        RosterChoice(id: 'g', fullName: 'Vikram Patil', division: Division.sd, trainingYear: 1),
+      ];
 }

@@ -73,6 +73,9 @@ class AuthController extends Notifier<AppUser?> {
 
   Future<void> joinUnit(String code) async => state = await _repo.joinUnit(code);
 
+  Future<void> claimRoster({String? code, required String entryId, String? rank}) async =>
+      state = await _repo.claimRoster(code: code, entryId: entryId, rank: rank);
+
   /// Sample users edit a local copy; live members save to the backend.
   Future<void> updateProfile(AppUser updated) async =>
       state = updated.isSample ? updated : await _repo.updateProfile(updated);
@@ -424,6 +427,12 @@ class MembersController extends LiveListController<AppUser> {
       for (final u in state) u.id == m.id ? u.copyWith(role: role, rank: () => rank, appointment: () => appt) : u,
     ];
   }
+
+  /// Frees the name [m] picked; they pick again next time they open the app.
+  Future<void> unlinkRosterName(AppUser m) async => repo?.unlinkRosterName(m.id);
+
+  Future<void> addRosterName({required String fullName, required Division division, required int trainingYear}) async =>
+      repo?.addRosterName(fullName: fullName, division: division, trainingYear: trainingYear);
 }
 
 /// Every test score in the unit (admins see all, cadets their own).

@@ -13,6 +13,7 @@ import 'package:phoenix/data/models/diary.dart';
 import 'package:phoenix/data/models/queries.dart';
 import 'package:phoenix/data/models/figure.dart';
 import 'package:phoenix/data/models/test.dart';
+import 'package:phoenix/data/models/sign_up_roster.dart';
 import 'package:phoenix/data/models/user.dart';
 import 'package:phoenix/data/models/ustaad.dart';
 import 'package:phoenix/data/providers.dart';
@@ -254,6 +255,15 @@ class FakeUnitRepo implements UnitRepository {
   @override
   Future<void> deleteMyAccount() async => accountDeleted = true;
 
+  final unlinked = <String>[];
+  @override
+  Future<void> unlinkRosterName(String memberId) async => unlinked.add(memberId);
+
+  final addedNames = <String>[];
+  @override
+  Future<void> addRosterName({required String fullName, required Division division, required int trainingYear}) async =>
+      addedNames.add(fullName);
+
   Map<String, dynamic>? polished;
   @override
   Future<Map<String, dynamic>> polishReport(Map<String, Object?> report) async =>
@@ -446,6 +456,10 @@ class LiveAuth implements AuthRepository {
   Future<AppUser?> signUp({required String email, required String password, required String fullName}) async => user;
   @override
   Future<AppUser> joinUnit(String code) async => user;
+  @override
+  Future<List<RosterChoice>> rosterChoices({String? code}) async => const [];
+  @override
+  Future<AppUser> claimRoster({String? code, required String entryId, String? rank}) async => user;
   final profileSaves = <AppUser>[];
   @override
   Future<AppUser> updateProfile(AppUser updated) async {
@@ -860,6 +874,30 @@ void main() {
     expect(repo.memberUpdates.single, ('u1', AppRole.seniorCadet, 'JUO'));
     expect(repo.lastAppointment, Appointment.juo);
     expect(find.text('JUO Meera Nair'), findsOneWidget);
+  });
+
+  testWidgets('command adds a missing name and unlinks a wrong pick', (tester) async {
+    final (c, repo) = await pumpLive(tester, ano, size: const Size(1280, 1000));
+    c.read(routerProvider).go(Routes.cadets);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add a name to the sign-up list'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Full name'), '  Late   Joiner ');
+    await tester.tap(find.text('SW'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    expect(repo.addedNames, ['Late Joiner']);
+    expect(find.text('Late Joiner can now pick their name and join.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Meera Nair'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Picked the wrong name? Unlink it'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Unlink'));
+    await tester.pumpAndSettle();
+    expect(repo.unlinked, ['u1']);
   });
 
   testWidgets('cadet edits their own profile', (tester) async {

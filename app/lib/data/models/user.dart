@@ -66,7 +66,11 @@ class AppUser {
     this.unitId,
     this.isSample = false,
     this.appointment,
+    this.needsRoster = false,
   });
+
+  /// Joined before the unit had a nominal roll and hasn't picked their name yet.
+  final bool needsRoster;
 
   final String id;
 
@@ -90,7 +94,7 @@ class AppUser {
   String get displayName => rank == null ? fullName : '$rank $fullName';
 
   /// New accounts have no unit until they join with the code their ANO shares.
-  bool get hasUnit => unitName != null;
+  bool get hasUnit => unitName != null && !needsRoster;
 
   /// ANO, CSUO or SUO: manages the roster and publishes mocks.
   bool get isCommand => role.isAno || (role == AppRole.seniorCadet && (appointment?.isCommand ?? false));
@@ -128,6 +132,7 @@ class AppUser {
         unitId: unitId,
         isSample: isSample,
         appointment: appointment == null ? this.appointment : appointment(),
+        needsRoster: needsRoster,
       );
 }
 

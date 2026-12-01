@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'demo/demo_data.dart';
+import 'models/sign_up_roster.dart';
 import 'models/user.dart';
 
 /// Where the confirmation email sends people: opens the app, which finishes
@@ -56,6 +57,14 @@ abstract interface class AuthRepository {
   /// Joins the unit whose code the ANO shared, and returns the updated user.
   Future<AppUser> joinUnit(String code);
 
+  /// Names on the unit's nominal roll not picked yet. [code]: the unit code;
+  /// null for a member who joined before the roll was loaded. Empty when the
+  /// unit has no nominal roll.
+  Future<List<RosterChoice>> rosterChoices({String? code});
+
+  /// Links the account to its name on the nominal roll and joins the unit.
+  Future<AppUser> claimRoster({String? code, required String entryId, String? rank});
+
   /// Saves the member's own name, rank, regimental number, wing, division
   /// and training year, and returns the saved user.
   Future<AppUser> updateProfile(AppUser updated);
@@ -95,6 +104,13 @@ class DemoAuthRepository implements AuthRepository {
 
   @override
   Future<AppUser> joinUnit(String code) => throw UnsupportedError('Units need a Supabase backend.');
+
+  @override
+  Future<List<RosterChoice>> rosterChoices({String? code}) => throw UnsupportedError('Units need a Supabase backend.');
+
+  @override
+  Future<AppUser> claimRoster({String? code, required String entryId, String? rank}) =>
+      throw UnsupportedError('Units need a Supabase backend.');
 
   @override
   Future<AppUser> updateProfile(AppUser updated) async => updated;
@@ -167,6 +183,39 @@ class SupabaseAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<List<RosterChoice>> rosterChoices({String? code}) async {
+    try {
+      final rows = await _client.rpc('roster_choices', params: {'code': code}) as List<dynamic>;
+      return [for (final r in rows) rosterChoiceFromRow(Map<String, dynamic>.from(r as Map))];
+    } on PostgrestException catch (e) {
+      // A database without the nominal-roll update: join with the code alone.
+      if (e.code == 'PGRST202' || e.message.contains('roster_choices')) return const [];
+      throw AuthFailure(e.message.contains('Unknown unit code')
+          ? "That code doesn't match a unit. Check it with your CSUO / SUO and try again."
+          : "We couldn't load the nominal roll just now. Try again in a moment.");
+    }
+  }
+
+  @override
+  Future<AppUser> claimRoster({String? code, required String entryId, String? rank}) async {
+    try {
+      await _client.rpc('claim_roster', params: {'code': code, 'entry': entryId, 'chosen_rank': rank});
+    } on PostgrestException catch (e) {
+      final m = e.message;
+      throw AuthFailure(m.contains('already picked that name')
+          ? 'Someone has already picked that name. If it is yours, tell your CSUO / SUO so they can fix it.'
+          : m.contains('already picked your name')
+              ? 'You have already picked your name.'
+              : m.contains('already belong')
+                  ? 'You already belong to a unit. Ask your CSUO / SUO if you need to move.'
+                  : m.contains('Unknown unit code')
+                      ? "That code doesn't match a unit. Check it with your CSUO / SUO and try again."
+                      : "We couldn't save that just now. Try again in a moment.");
+    }
+    return _loadProfile(_client.auth.currentUser!.id);
+  }
+
+  @override
   Future<void> signOut() => _client.auth.signOut();
 
   @override
@@ -184,11 +233,12 @@ class SupabaseAuthRepository implements AuthRepository {
     const basic = 'id, full_name, role, rank, regimental_no, wing, division, training_year, unit_id, units(name)';
     try {
       try {
-        return appUserFromRow(await _client.from('profiles').select(full).eq('id', id).single());
+        final user = appUserFromRow(await _client.from('profiles').select(full).eq('id', id).single());
+        return await _withRosterCheck(user);
       } on PostgrestException catch (e) {
         // A database that hasn't had the appointments update yet.
         if (e.code != '42703' && !e.message.contains('appointment')) rethrow;
-        return appUserFromRow(await _client.from('profiles').select(basic).eq('id', id).single());
+        return await _withRosterCheck(appUserFromRow(await _client.from('profiles').select(basic).eq('id', id).single()));
       }
     } on PostgrestException catch (e) {
       throw AuthFailure(e.code == 'PGRST116'
@@ -197,4 +247,31 @@ class SupabaseAuthRepository implements AuthRepository {
     }
   }
 
+  /// Members who joined before the unit had a nominal roll pick their name.
+  Future<AppUser> _withRosterCheck(AppUser user) async {
+    if (user.unitId == null || user.role.isAno) return user;
+    try {
+      final needed = await _client.rpc('roster_needed') as bool? ?? false;
+      return needed ? _copyNeedingRoster(user) : user;
+    } catch (_) {
+      return user; // a database without the nominal-roll update
+    }
+  }
+
 }
+
+AppUser _copyNeedingRoster(AppUser u) => AppUser(
+      id: u.id,
+      fullName: u.fullName,
+      role: u.role,
+      rank: u.rank,
+      regimentalNo: u.regimentalNo,
+      wing: u.wing,
+      division: u.division,
+      trainingYear: u.trainingYear,
+      unitName: u.unitName,
+      unitId: u.unitId,
+      isSample: u.isSample,
+      appointment: u.appointment,
+      needsRoster: true,
+    );
