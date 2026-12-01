@@ -104,6 +104,10 @@ class AppUser {
   bool canHandleQueries({bool toAllSeniors = false}) =>
       role == AppRole.seniorCadet && appointment != null && (appointment!.isCommand || toAllSeniors);
 
+  /// 2nd and 3rd years train juniors: start training sessions and take their
+  /// attendance. Seniors and the ANO do everything anyway.
+  bool get canRunTraining => role.canAdminister || (trainingYear ?? 0) >= 2;
+
   /// "CSUO" / "ANO" / "Senior cadet" / "Cadet".
   String get position => role.isAno ? 'ANO' : appointment?.label ?? role.label;
 

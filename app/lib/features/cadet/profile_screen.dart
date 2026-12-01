@@ -10,6 +10,7 @@ import '../shared/account_actions.dart';
 import '../shared/get_app.dart';
 import '../shared/report_screens.dart';
 import '../shared/widgets.dart';
+import '../command/training_screens.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -86,6 +87,32 @@ class ProfileScreen extends ConsumerWidget {
           ),
         ),
         const GetTheAppCard(),
+        if (user.canRunTraining && !user.role.canAdminister) ...[
+          const SectionHeader('Training juniors'),
+          ListCard(children: [
+            ListTile(
+              leading: const Icon(Icons.sports_gymnastics),
+              title: const Text('Start a training session'),
+              subtitle: const Text('Pick the type and years, then take attendance'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => startTrainingSession(context, ref),
+            ),
+            ListTile(
+              leading: const Icon(Icons.timeline),
+              title: const Text('Training timeline'),
+              subtitle: const Text('Every session so far, with turnout. Tap one to fix attendance'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TimelineScreen())),
+            ),
+            ListTile(
+              leading: const Icon(Icons.monitor_heart_outlined),
+              title: const Text('Attendance monitor'),
+              subtitle: const Text('Who is falling behind at training'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AttendanceMonitorScreen())),
+            ),
+          ]),
+        ],
         const SectionHeader('Paperwork'),
         ListCard(children: [
           ListTile(

@@ -256,6 +256,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     final events = ref.watch(eventsProvider);
     final marks = ref.watch(allAttendanceProvider);
     final cadets = ref.watch(unitCadetListProvider);
+    // 2nd / 3rd year trainers fix attendance only at training sessions.
+    final admin = ref.watch(authControllerProvider)?.role.canAdminister ?? false;
     final labels = {for (final e in events) sessionLabel(e)}.toList()..sort();
     final shown = [
       for (final e in events)
@@ -289,7 +291,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
         trailing: turn != null && turn.taken
             ? _PercentBadge(turn.percent)
             : (past && _attendanceKind(e) ? const Icon(Icons.chevron_right) : null),
-        onTap: _attendanceKind(e)
+        onTap: _attendanceKind(e) && (admin || e.kind == EventKind.training)
             ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ParadeStateScreen(event: e)))
                 .then((_) => ref.invalidate(allAttendanceProvider))
             : null,

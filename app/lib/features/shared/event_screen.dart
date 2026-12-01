@@ -67,7 +67,7 @@ class EventScreen extends ConsumerWidget {
           const SizedBox(height: Space.lg),
           Card(child: Padding(padding: const EdgeInsets.all(Space.lg), child: SelectableText(e.details!, style: t.bodyLarge))),
         ],
-        if (admin) ...[
+        if (admin || (e.kind == EventKind.training && (user?.canRunTraining ?? false))) ...[
           const SizedBox(height: Space.lg),
           FilledButton.tonalIcon(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ParadeStateScreen(event: e))),

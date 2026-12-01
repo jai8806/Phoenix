@@ -230,3 +230,85 @@ String _tableText(ParadeState s,
     ..write('${t.excused > 0 ? 'Excused   : ${_n(t.excused)}\n' : ''}Strength  : ${_n(s.strength)}');
   return b.toString();
 }
+
+/// Who took a training session and what the cadets did, kept in the
+/// session's details as "Session taken by: A, B" then the work done.
+class TrainingNotes {
+  const TrainingNotes({this.takenBy = const [], this.workDone = ''});
+
+  final List<String> takenBy;
+  final String workDone;
+
+  static const _prefix = 'Session taken by:';
+
+  /// Names typed one per line or separated by commas.
+  static List<String> parseNames(String text) =>
+      [for (final n in text.split(RegExp(r'[,\n]'))) if (n.trim().isNotEmpty) n.trim().replaceFirst(RegExp(r'^[-•*]\s*'), '')];
+
+  factory TrainingNotes.fromDetails(String? details) {
+    final d = (details ?? '').trim();
+    if (!d.startsWith(_prefix)) return TrainingNotes(workDone: d);
+    final nl = d.indexOf('\n');
+    final first = nl < 0 ? d : d.substring(0, nl);
+    return TrainingNotes(
+      takenBy: parseNames(first.substring(_prefix.length)),
+      workDone: nl < 0 ? '' : d.substring(nl + 1).trim(),
+    );
+  }
+
+  String? toDetails() {
+    final w = workDone.trim();
+    if (takenBy.isEmpty) return w.isEmpty ? null : w;
+    return '$_prefix ${takenBy.join(', ')}${w.isEmpty ? '' : '\n\n$w'}';
+  }
+}
+
+/// A training session as the report sent to the ANO on WhatsApp:
+///
+///     Jai Hind ma'am,
+///     An IDSSC Training session was conducted today
+///
+///     Juniors : 20 present (6 SW's, 14 SD's)
+///     Absent : 3 (1 SW's, 2 SD's)
+///     Session taken by
+///     - Sristi
+///
+///     (what was done)
+String trainingMessage(
+  ParadeState s, {
+  required String type,
+  required DateTime date,
+  required DateTime today,
+  bool forAllYears = false,
+  TrainingNotes notes = const TrainingNotes(),
+  bool withNames = true,
+}) {
+  final t = s.total;
+  final sd = s.wing('SD'), sw = s.wing('SW');
+  final name = type.toLowerCase().endsWith(' training')
+      ? '${type.substring(0, type.length - 9)} Training session'
+      : '$type session';
+  final article = RegExp(r'^[AEIOUaeiou]').hasMatch(name) ? 'An' : 'A';
+  final sameDay = date.year == today.year && date.month == today.month && date.day == today.day;
+  final when = sameDay ? 'today' : 'on ${DateFormat('EEE dd/MM/yyyy').format(date)}';
+  final b = StringBuffer()
+    ..writeln("Jai Hind ma'am,")
+    ..writeln('$article $name was conducted $when')
+    ..writeln()
+    ..writeln("${forAllYears ? 'Cadets' : 'Juniors'} : ${t.present} present (${sw.present} SW's, ${sd.present} SD's)");
+  b.writeln("Absent : ${t.absent} (${sw.absent} SW's, ${sd.absent} SD's)");
+  if (t.excused > 0) b.writeln("Excused : ${t.excused} (${sw.excused} SW's, ${sd.excused} SD's)");
+  if (notes.takenBy.isNotEmpty) {
+    b.writeln('Session taken by');
+    for (final n in notes.takenBy) {
+      b.writeln('- $n');
+    }
+  }
+  if (notes.workDone.trim().isNotEmpty) {
+    b
+      ..writeln()
+      ..writeln(notes.workDone.trim());
+  }
+  final out = b.toString().trimRight();
+  return withNames ? '$out${_namesText(s, date)}' : out;
+}

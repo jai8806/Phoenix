@@ -24,6 +24,9 @@ abstract interface class UnitRepository {
   Future<List<CalendarEvent>> events();
   Future<void> addEvent(CalendarEvent event);
 
+  /// Replaces an event's details (a training session's "taken by" and work done).
+  Future<void> updateEventDetails(String eventId, String? details);
+
   /// The member's own replies to roll-calls.
   Future<List<EventResponse>> myResponses();
 
@@ -246,6 +249,17 @@ class SupabaseUnitRepository implements UnitRepository {
         final rows = await _client.from('calendar_events').select().order('starts_at').limit(500);
         return [for (final r in rows) eventFromRow(r)];
       }, 'load the calendar');
+
+  @override
+  Future<void> updateEventDetails(String eventId, String? details) => _guard(() async {
+        // Keep the "[training: …]" line of a session saved on an older database.
+        final row = await _client.from('calendar_events').select('details').eq('id', eventId).single();
+        final old = row['details'] as String? ?? '';
+        final marker = RegExp(r'^\[training: .+?\]').firstMatch(old)?.group(0);
+        final next = marker == null ? details : (details == null ? marker : '$marker\n$details');
+        final rows = await _client.from('calendar_events').update({'details': next}).eq('id', eventId).select('id');
+        if (rows.isEmpty) throw const UnitDataFailure("You don't have permission to edit this session.");
+      }, 'save the session notes');
 
   @override
   Future<void> addEvent(CalendarEvent e) => _guard(() async {

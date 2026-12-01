@@ -255,6 +255,10 @@ class FakeUnitRepo implements UnitRepository {
   @override
   Future<void> deleteMyAccount() async => accountDeleted = true;
 
+  final detailsById = <String, String?>{};
+  @override
+  Future<void> updateEventDetails(String eventId, String? details) async => detailsById[eventId] = details;
+
   final unlinked = <String>[];
   @override
   Future<void> unlinkRosterName(String memberId) async => unlinked.add(memberId);
@@ -1453,12 +1457,65 @@ void main() {
     await tester.tap(find.text('Copy for WhatsApp'));
     await tester.pumpAndSettle();
     expect(repo.marksByEvent[ev.id], {'c2': Mark.present, 'c3': Mark.excused});
-    expect(clip, startsWith('Jai Hind\n*IDSSC training · RVCE*'));
-    expect(clip, contains('For: 2nd years'));
-    expect(clip, contains('SWs: 00 present, 00 absent, 1 excused'));
+    expect(clip, startsWith("Jai Hind ma'am,\nAn IDSSC Training session was conducted "));
+    expect(clip, contains("Juniors : 1 present (0 SW's, 1 SD's)"));
+    expect(clip, contains("Absent : 0 (0 SW's, 0 SD's)"));
+    expect(clip, contains("Excused : 1 (1 SW's, 0 SD's)"));
     await tester.pageBack(); // closing a training attendance screen must not throw
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a 2nd year starts a training session from Me, notes who took it and what was done', (tester) async {
+    String? clip;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') clip = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final repo = FakeUnitRepo()
+      ..records.addAll([
+        CadetRecord(id: 'c1', data: const {'regt_no': 'KA2026SDIA9990001', 'name': 'FIRST SD', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}),
+        CadetRecord(id: 'c2', data: const {'regt_no': 'KA2026SWIA9990002', 'name': 'FIRST SW', 'wing': 'SW', 'enrol_year': 2026, 'rank': 'CDT'}),
+      ]);
+    final trainer = cadet.copyWith(trainingYear: () => 2);
+    final (c, _) = await pumpLive(tester, trainer, repo: repo, size: const Size(420, 2600));
+    c.read(routerProvider).go(Routes.me);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Start a training session'), 300, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Start a training session'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'IDSSC training'));
+    await tester.tap(find.widgetWithText(FilterChip, '1st years'));
+    await tester.pump();
+    await tester.tap(find.text('Take attendance'));
+    await tester.pumpAndSettle();
+    final ev = repo.eventsList.single;
+    expect(ev.kind, EventKind.training);
+    // Their own name is filled in as the one who took it.
+    expect(find.descendant(of: find.byKey(const ValueKey('taken-by')), matching: find.text('Meera Nair')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('taken-by')), 'Sristi\nKishan, Vijay');
+    await tester.enterText(find.byKey(const ValueKey('work-done')), 'Strength Training\n- Sprint\n- Plank (2 mins)');
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('mark-c1')), matching: find.text('P')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('mark-c2')), matching: find.text('A')));
+    await tester.pump();
+    await tester.tap(find.text('Copy for WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(repo.marksByEvent[ev.id], {'c1': Mark.present, 'c2': Mark.absent});
+    expect(repo.detailsById[ev.id], 'Session taken by: Sristi, Kishan, Vijay\n\nStrength Training\n- Sprint\n- Plank (2 mins)');
+    expect(clip, startsWith("Jai Hind ma'am,\nAn IDSSC Training session was conducted today\n\n"
+        "Juniors : 1 present (0 SW's, 1 SD's)\nAbsent : 1 (1 SW's, 0 SD's)\n"
+        'Session taken by\n- Sristi\n- Kishan\n- Vijay\n\nStrength Training\n- Sprint\n- Plank (2 mins)'));
+    expect(clip, contains('FIRST SW')); // absent names listed
+  });
+
+  testWidgets('a 1st year has no training tools', (tester) async {
+    final (c, _) = await pumpLive(tester, cadet.copyWith(trainingYear: () => 1), size: const Size(420, 2600));
+    c.read(routerProvider).go(Routes.me);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Camp documents'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.text('Training juniors'), findsNothing);
+    expect(find.text('Start a training session'), findsNothing);
   });
 
   testWidgets('attendance monitor: flags a cadet who missed the last 3, timeline shows turnout', (tester) async {

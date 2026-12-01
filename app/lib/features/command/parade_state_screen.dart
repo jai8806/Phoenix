@@ -39,6 +39,10 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
   String? _prefillNote;
   late final TextEditingController _paradeNo;
   late final TextEditingController _time;
+  // Training sessions: who took it and what the cadets did.
+  late final TextEditingController _takenBy;
+  late final TextEditingController _workDone;
+  bool _notesDirty = false;
 
   String _nextParadeNo() {
     final last = int.tryParse(ref.read(sharedPreferencesProvider)?.getString('parade_no_last') ?? '');
@@ -60,6 +64,11 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
     // box, and creating it while the screen closes would use ref too late.
     _paradeNo = TextEditingController(text: _nextParadeNo());
     _time = TextEditingController(text: _defaultTime());
+    final notes = TrainingNotes.fromDetails(widget.event.details);
+    final me = ref.read(authControllerProvider);
+    _takenBy = TextEditingController(
+        text: notes.takenBy.isNotEmpty ? notes.takenBy.join('\n') : (_training && me != null && !me.role.isAno ? me.fullName : ''));
+    _workDone = TextEditingController(text: notes.workDone);
     _load();
   }
 
@@ -67,6 +76,8 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
   void dispose() {
     _paradeNo.dispose();
     _time.dispose();
+    _takenBy.dispose();
+    _workDone.dispose();
     super.dispose();
   }
 
@@ -122,16 +133,27 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
         _dirty = true;
       });
 
+  TrainingNotes get _notes =>
+      TrainingNotes(takenBy: TrainingNotes.parseNames(_takenBy.text), workDone: _workDone.text.trim());
+
   Future<bool> _save() async {
-    if (!_dirty) return true;
+    if (!_dirty && !_notesDirty) return true;
     setState(() => _saving = true);
     try {
-      final cadets = _cadets ?? const <CadetRecord>[];
-      // Unmarked cadets are saved as absent, so the record matches the message.
-      await ref.read(unitRepositoryProvider)?.saveAttendance(widget.event.id, {
-        for (final c in cadets) c.id: _marks[c.id] ?? Mark.absent,
-      });
-      if (mounted) setState(() => _dirty = false);
+      final repo = ref.read(unitRepositoryProvider);
+      if (_dirty) {
+        final cadets = _cadets ?? const <CadetRecord>[];
+        // Unmarked cadets are saved as absent, so the record matches the message.
+        await repo?.saveAttendance(widget.event.id, {
+          for (final c in cadets) c.id: _marks[c.id] ?? Mark.absent,
+        });
+        if (mounted) setState(() => _dirty = false);
+      }
+      if (_notesDirty && _training && repo != null) {
+        await repo.updateEventDetails(widget.event.id, _notes.toDetails());
+        if (mounted) setState(() => _notesDirty = false);
+        await ref.read(eventsProvider.notifier).reload(repo);
+      }
       return true;
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is UnitDataFailure ? e.message : '$e')));
@@ -144,6 +166,15 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
   String _text() {
     final date = widget.event.startsAt;
     final s = paradeState(_cadets!, _marks, date);
+    if (_training && _style == StateStyle.message) {
+      return trainingMessage(s,
+          type: sessionLabel(widget.event),
+          date: date,
+          today: ref.read(clockProvider)(),
+          forAllYears: widget.event.forAllYears,
+          notes: _notes,
+          withNames: _withNames);
+    }
     return paradeStateText(
       s,
       institute: ref.read(sharedPreferencesProvider)?.getString('roll_institution') ?? 'RVCE',
@@ -217,6 +248,37 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
           ],
           Expanded(child: TextField(controller: _time, decoration: const InputDecoration(labelText: 'Time', hintText: '0700-1200', isDense: true))),
         ]),
+        if (_training) ...[
+          const SizedBox(height: Space.sm),
+          TextField(
+            key: const ValueKey('taken-by'),
+            controller: _takenBy,
+            minLines: 1,
+            maxLines: 4,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) {
+              if (!_notesDirty) setState(() => _notesDirty = true);
+            },
+            decoration: const InputDecoration(labelText: 'Session taken by', hintText: 'One name per line', isDense: true),
+          ),
+          const SizedBox(height: Space.sm),
+          TextField(
+            key: const ValueKey('work-done'),
+            controller: _workDone,
+            minLines: 3,
+            maxLines: 12,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) {
+              if (!_notesDirty) setState(() => _notesDirty = true);
+            },
+            decoration: const InputDecoration(
+              labelText: 'What the cadets did',
+              hintText: 'e.g. 2 rounds jogging, sprint, shuttle run (20), crunches (30), plank (2 min)…',
+              alignLabelWithHint: true,
+              isDense: true,
+            ),
+          ),
+        ],
         const SizedBox(height: Space.sm),
         Wrap(spacing: Space.sm, runSpacing: Space.xs, crossAxisAlignment: WrapCrossAlignment.center, children: [
           OutlinedButton.icon(
@@ -306,7 +368,7 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
       ]);
     }
     return PopScope(
-      canPop: !_dirty,
+      canPop: !_dirty && !_notesDirty,
       onPopInvokedWithResult: (popped, _) async {
         if (popped) return;
         final nav = Navigator.of(context);
