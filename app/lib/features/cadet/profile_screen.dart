@@ -6,6 +6,8 @@ import '../../core/router/app_router.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/providers.dart';
 import '../command/nominal_roll_screen.dart';
+import '../shared/account_actions.dart';
+import '../shared/get_app.dart';
 import '../shared/report_screens.dart';
 import '../shared/widgets.dart';
 
@@ -83,6 +85,7 @@ class ProfileScreen extends ConsumerWidget {
             ),
           ),
         ),
+        const GetTheAppCard(),
         const SectionHeader('Paperwork'),
         ListCard(children: [
           ListTile(
@@ -130,6 +133,12 @@ class ProfileScreen extends ConsumerWidget {
             leading: const Icon(Icons.logout),
             title: const Text('Sign out'),
             onTap: () => ref.read(authControllerProvider.notifier).signOut(),
+          ),
+          ListTile(
+            leading: Icon(Icons.person_remove_outlined, color: Theme.of(context).colorScheme.error),
+            title: Text('Delete account', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            subtitle: const Text('Remove your account and personal data from Phoenix'),
+            onTap: () => confirmDeleteAccount(context, ref),
           ),
         ]),
       ]),

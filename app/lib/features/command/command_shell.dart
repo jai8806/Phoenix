@@ -7,6 +7,7 @@ import '../../core/theme/tokens.dart';
 import '../../data/models/user.dart';
 import '../../data/providers.dart';
 import '../cadet/cadet_shell.dart' show ReadableWidth;
+import '../shared/account_actions.dart';
 
 class _Dest {
   const _Dest(this.label, this.icon, this.selectedIcon);
@@ -47,10 +48,15 @@ class CommandShell extends ConsumerWidget {
         ),
       PopupMenuButton<String>(
         tooltip: 'More',
-        onSelected: (v) => v == 'out' ? ref.read(authControllerProvider.notifier).signOut() : context.go(Routes.knowledge),
+        onSelected: (v) => switch (v) {
+          'out' => ref.read(authControllerProvider.notifier).signOut(),
+          'delete' => confirmDeleteAccount(context, ref),
+          _ => context.go(Routes.knowledge),
+        },
         itemBuilder: (_) => const [
           PopupMenuItem(value: 'kb', child: ListTile(leading: Icon(Icons.library_books_outlined), title: Text('Knowledge base'))),
           PopupMenuItem(value: 'out', child: ListTile(leading: Icon(Icons.logout), title: Text('Sign out'))),
+          PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.person_remove_outlined), title: Text('Delete account'))),
         ],
       ),
       const SizedBox(width: Space.xs),

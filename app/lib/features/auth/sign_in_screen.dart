@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +6,7 @@ import '../../core/theme/tokens.dart';
 import '../../data/auth_repository.dart';
 import '../../data/models/user.dart';
 import '../../data/providers.dart';
+import '../shared/get_app.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
@@ -172,6 +174,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   if (_error != null) ...[
                     const SizedBox(height: Space.md),
                     Text(_error!, style: t.bodyMedium?.copyWith(color: c.error)),
+                  ],
+                  if (kIsWeb) ...[
+                    const SizedBox(height: Space.lg),
+                    const GetTheAppCard(),
                   ],
                 ],
               ),

@@ -117,6 +117,9 @@ abstract interface class UnitRepository {
   Future<Uint8List?> downloadUnitFile(String path);
   Future<void> deleteUnitFile(String path);
 
+  /// Deletes the signed-in member's own account and profile.
+  Future<void> deleteMyAccount();
+
   /// The AI's rewrite of a report draft: introduction, objectives, conduct,
   /// outcome, conclusion and itinerary.
   Future<Map<String, dynamic>> polishReport(Map<String, Object?> report);
@@ -652,6 +655,21 @@ class SupabaseUnitRepository implements UnitRepository {
       return await _client.storage.from('unit-files').download('$_unitId/$path');
     } catch (_) {
       return null; // not uploaded yet, or offline
+    }
+  }
+
+  @override
+  Future<void> deleteMyAccount() async {
+    try {
+      await _client.rpc('delete_my_account');
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.message.contains('delete_my_account')) {
+        throw const UnitDataFailure("Deleting accounts isn't switched on yet. Ask your CSUO / SUO to run setup file 58.");
+      }
+      throw const UnitDataFailure("Couldn't delete your account. Check your connection and try again.");
+    } catch (e) {
+      if (e is UnitDataFailure) rethrow;
+      throw const UnitDataFailure("Couldn't delete your account. Check your connection and try again.");
     }
   }
 

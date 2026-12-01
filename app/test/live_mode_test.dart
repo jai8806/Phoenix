@@ -22,6 +22,7 @@ import 'package:phoenix/domain/precis_search.dart';
 import 'package:phoenix/domain/omr/exam_pattern.dart';
 import 'package:phoenix/domain/omr/progress.dart';
 import 'package:phoenix/domain/event_report.dart';
+import 'package:phoenix/features/shared/get_app.dart';
 import 'package:phoenix/domain/parade_state.dart';
 import 'package:phoenix/domain/practice.dart';
 import 'package:phoenix/features/cadet/diary_entry_screen.dart';
@@ -249,6 +250,10 @@ class FakeUnitRepo implements UnitRepository {
   Future<Uint8List?> downloadUnitFile(String path) async => files[path];
   @override
   Future<void> deleteUnitFile(String path) async => files.remove(path);
+  bool accountDeleted = false;
+  @override
+  Future<void> deleteMyAccount() async => accountDeleted = true;
+
   Map<String, dynamic>? polished;
   @override
   Future<Map<String, dynamic>> polishReport(Map<String, Object?> report) async =>
@@ -1351,7 +1356,7 @@ void main() {
     await tester.tap(find.text('Mark the other 2 present'));
     await tester.pump();
     // Rohit is away at camp
-    await tester.tap(find.descendant(of: find.widgetWithText(ListTile, 'ROHIT S'), matching: find.text('Camp')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('mark-c3')), matching: find.text('Camp')));
     await tester.pump();
     await tester.tap(find.text('Copy for WhatsApp'));
     await tester.pumpAndSettle();
@@ -1404,8 +1409,8 @@ void main() {
     expect(find.text('Training attendance'), findsOneWidget);
     expect(find.text('For 2nd years only'), findsOneWidget);
     expect(find.text('FIRST YEAR'), findsNothing);
-    await tester.tap(find.descendant(of: find.widgetWithText(ListTile, 'SECOND SD'), matching: find.text('P')));
-    await tester.tap(find.descendant(of: find.widgetWithText(ListTile, 'SECOND SW'), matching: find.text('Ex')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('mark-c2')), matching: find.text('P')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('mark-c3')), matching: find.text('Ex')));
     await tester.pump();
     await tester.tap(find.text('Copy for WhatsApp'));
     await tester.pumpAndSettle();
@@ -1413,6 +1418,9 @@ void main() {
     expect(clip, startsWith('Jai Hind\n*IDSSC training · RVCE*'));
     expect(clip, contains('For: 2nd years'));
     expect(clip, contains('SWs: 00 present, 00 absent, 1 excused'));
+    await tester.pageBack(); // closing a training attendance screen must not throw
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('attendance monitor: flags a cadet who missed the last 3, timeline shows turnout', (tester) async {
@@ -1570,6 +1578,32 @@ void main() {
     expect(find.text('TEST CADET'), findsOneWidget);
     expect(find.byTooltip('Add a cadet'), findsNothing);
     expect(find.byTooltip('Edit TEST CADET'), findsNothing);
+  });
+
+  testWidgets('delete account: confirm by typing DELETE, then the account goes and the cadet is signed out', (tester) async {
+    final repo = FakeUnitRepo();
+    final (c, _) = await pumpLive(tester, cadet, repo: repo, size: const Size(420, 2400));
+    c.read(routerProvider).go(Routes.me);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete account'));
+    await tester.pumpAndSettle();
+    final button = find.widgetWithText(FilledButton, 'Delete account');
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    await tester.enterText(find.widgetWithText(TextField, 'Type DELETE to confirm'), 'delete');
+    await tester.pump();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(repo.accountDeleted, isTrue);
+    expect(c.read(authControllerProvider), isNull);
+    expect(find.text('Sign in'), findsWidgets);
+  });
+
+  testWidgets('get the app: Android download and iPhone steps', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: GetTheAppCard(force: true))));
+    expect(find.text('Android'), findsOneWidget);
+    await tester.tap(find.text('iPhone'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Add to Home Screen'), findsOneWidget);
   });
 
   group('row mapping', () {

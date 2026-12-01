@@ -37,8 +37,8 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
   String? _error;
   String _query = '';
   String? _prefillNote;
-  late final _paradeNo = TextEditingController(text: _nextParadeNo());
-  late final _time = TextEditingController(text: _defaultTime());
+  late final TextEditingController _paradeNo;
+  late final TextEditingController _time;
 
   String _nextParadeNo() {
     final last = int.tryParse(ref.read(sharedPreferencesProvider)?.getString('parade_no_last') ?? '');
@@ -56,6 +56,10 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
   @override
   void initState() {
     super.initState();
+    // Made here, not on first use: a training session never shows the Parade No
+    // box, and creating it while the screen closes would use ref too late.
+    _paradeNo = TextEditingController(text: _nextParadeNo());
+    _time = TextEditingController(text: _defaultTime());
     _load();
   }
 
@@ -259,11 +263,8 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
                 SectionHeader('${roman[y]} year · $w · P ${cell.presentText()} · A ${cell.absent}'),
                 ListCard(children: [
                   for (final x in group)
-                    ListTile(
-                      dense: true,
-                      title: Text(x.name),
-                      subtitle: Text([x.regtNo, if (x.rank != 'CDT') x.rank].join(' · ')),
-                      trailing: SegmentedButton<Mark>(
+                    () {
+                      final picker = SegmentedButton<Mark>(
                         showSelectedIcon: false,
                         emptySelectionAllowed: true,
                         style: const ButtonStyle(visualDensity: VisualDensity.compact),
@@ -275,8 +276,25 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
                         ],
                         selected: {?_marks[x.id]},
                         onSelectionChanged: (sel) => sel.isEmpty ? null : _set(x.id, sel.first),
-                      ),
-                    ),
+                      );
+                      final who = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(x.name, style: t.bodyLarge),
+                        Text([x.regtNo, if (x.rank != 'CDT') x.rank].join(' · '),
+                            style: t.bodySmall?.copyWith(color: c.onSurfaceVariant)),
+                      ]);
+                      // Wide screens: name and buttons side by side; phones: buttons under the name.
+                      return Padding(
+                        key: ValueKey('mark-${x.id}'),
+                        padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+                        child: LayoutBuilder(builder: (context, box) => box.maxWidth >= 560
+                            ? Row(children: [Expanded(child: who), picker])
+                            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                who,
+                                const SizedBox(height: Space.xs),
+                                Align(alignment: Alignment.centerRight, child: picker),
+                              ])),
+                      );
+                    }(),
                 ]),
               ]);
             }(),
