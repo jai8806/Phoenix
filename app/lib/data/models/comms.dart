@@ -41,11 +41,15 @@ class CalendarEvent {
     this.respondBy,
     this.trainingType,
     this.forYears,
+    this.createdBy,
   });
 
   final String id;
   final String title;
   final EventKind kind;
+
+  /// The member who added it; null for older events.
+  final String? createdBy;
   final DateTime startsAt;
   final DateTime? endsAt;
   final String? location;

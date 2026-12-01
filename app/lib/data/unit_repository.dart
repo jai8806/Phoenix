@@ -24,6 +24,12 @@ abstract interface class UnitRepository {
   Future<List<CalendarEvent>> events();
   Future<void> addEvent(CalendarEvent event);
 
+  /// Saves changes to an event or training session.
+  Future<void> updateEvent(CalendarEvent event);
+
+  /// Deletes an event or training session, with its replies and attendance.
+  Future<void> deleteEvent(String eventId);
+
   /// Replaces an event's details (a training session's "taken by" and work done).
   Future<void> updateEventDetails(String eventId, String? details);
 
@@ -249,6 +255,44 @@ class SupabaseUnitRepository implements UnitRepository {
         final rows = await _client.from('calendar_events').select().order('starts_at').limit(500);
         return [for (final r in rows) eventFromRow(r)];
       }, 'load the calendar');
+
+  @override
+  Future<void> updateEvent(CalendarEvent e) => _guard(() async {
+        final row = {
+          'title': e.title,
+          'kind': e.kind.name,
+          'starts_at': e.startsAt.toUtc().toIso8601String(),
+          'ends_at': e.endsAt?.toUtc().toIso8601String(),
+          'location': e.location,
+          'details': e.details,
+          'needs_response': e.needsResponse,
+          'respond_by': e.respondBy?.toUtc().toIso8601String(),
+          'training_type': e.kind == EventKind.training ? e.trainingType : null,
+          'for_years': e.forAllYears ? null : e.forYears,
+        };
+        List<dynamic> rows;
+        try {
+          rows = await _client.from('calendar_events').update(row).eq('id', e.id).select('id');
+        } on PostgrestException catch (err) {
+          if (!_missingColumn(err)) rethrow;
+          // A database without the training columns: keep them in the details.
+          final legacy = {...row}..remove('training_type')..remove('for_years');
+          if (e.kind == EventKind.training) {
+            legacy['kind'] = EventKind.event.name;
+            legacy['details'] = e.details == null ? trainingMarker(e) : '${trainingMarker(e)}\n${e.details}';
+          }
+          rows = await _client.from('calendar_events').update(legacy).eq('id', e.id).select('id');
+        }
+        if (rows.isEmpty) throw const UnitDataFailure("You don't have permission to edit this.");
+      }, 'save the changes');
+
+  @override
+  Future<void> deleteEvent(String eventId) => _guard(() async {
+        final rows = await _client.from('calendar_events').delete().eq('id', eventId).select('id');
+        if (rows.isEmpty) {
+          throw const UnitDataFailure('Only a senior, or the cadet who started this session, can delete it.');
+        }
+      }, 'delete it');
 
   @override
   Future<void> updateEventDetails(String eventId, String? details) => _guard(() async {
@@ -1066,6 +1110,7 @@ CalendarEvent eventFromRow(Map<String, dynamic> r) {
     respondBy: r['respond_by'] == null ? null : _time(r['respond_by']),
     trainingType: r['training_type'] as String? ?? marker?.type,
     forYears: (r['for_years'] as List?)?.map((y) => (y as num).toInt()).toList() ?? marker?.years,
+    createdBy: r['created_by'] as String?,
   );
 }
 

@@ -14,6 +14,7 @@ import '../../data/unit_repository.dart';
 import '../../domain/roll_call.dart';
 import '../command/nominal_roll_screen.dart';
 import '../command/parade_state_screen.dart';
+import 'calendar_screen.dart';
 import 'widgets.dart';
 
 /// Everyone's replies to one event (admins), reloaded on demand.
@@ -48,7 +49,12 @@ class EventScreen extends ConsumerWidget {
         : '${DateFormat('d MMM').format(e.startsAt)} – ${DateFormat('d MMM yyyy').format(e.endsAt!)}';
 
     return Scaffold(
-      appBar: AppBar(title: Text(e.kind.label)),
+      appBar: AppBar(
+        title: Text(e.kind.label),
+        actions: eventActions(context, ref, e, onDeleted: () {
+          if (context.mounted) Navigator.of(context).maybePop();
+        }),
+      ),
       body: PageBody(children: [
         Text(e.title, style: t.headlineSmall),
         const SizedBox(height: Space.xs),

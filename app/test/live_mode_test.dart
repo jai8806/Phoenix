@@ -255,6 +255,15 @@ class FakeUnitRepo implements UnitRepository {
   @override
   Future<void> deleteMyAccount() async => accountDeleted = true;
 
+  @override
+  Future<void> updateEvent(CalendarEvent e) async {
+    final i = eventsList.indexWhere((x) => x.id == e.id);
+    eventsList[i] = e;
+  }
+
+  @override
+  Future<void> deleteEvent(String eventId) async => eventsList.removeWhere((x) => x.id == eventId);
+
   final detailsById = <String, String?>{};
   @override
   Future<void> updateEventDetails(String eventId, String? details) async => detailsById[eventId] = details;
@@ -1507,6 +1516,76 @@ void main() {
         "Juniors : 1 present (0 SW's, 1 SD's)\nAbsent : 1 (1 SW's, 0 SD's)\n"
         'Session taken by\n- Sristi\n- Kishan\n- Vijay\n\nStrength Training\n- Sprint\n- Plank (2 mins)'));
     expect(clip, contains('FIRST SW')); // absent names listed
+  });
+
+  testWidgets('ANO edits an event and then deletes it', (tester) async {
+    final repo = FakeUnitRepo()
+      ..eventsList.add(CalendarEvent(id: 'p9', title: 'Parade', kind: EventKind.parade, startsAt: now.add(const Duration(days: 2))));
+    final (c, _) = await pumpLive(tester, ano, repo: repo, size: const Size(420, 1400));
+    c.read(routerProvider).push(Routes.event('p9'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit event'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Saturday parade');
+    await tester.enterText(find.widgetWithText(TextField, 'Location (optional)'), 'Main ground');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(repo.eventsList.single.title, 'Saturday parade');
+    expect(repo.eventsList.single.location, 'Main ground');
+    expect(repo.eventsList.single.id, 'p9');
+    expect(find.text('Saturday parade'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Delete event'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(repo.eventsList, isEmpty);
+    expect(find.text('Event deleted.'), findsOneWidget);
+  });
+
+  testWidgets('a trainer edits any training session but deletes only their own', (tester) async {
+    final repo = FakeUnitRepo()
+      ..records.add(CadetRecord(id: 'c1', data: const {'regt_no': 'KA2026SDIA9990001', 'name': 'FIRST SD', 'wing': 'SD', 'enrol_year': 2026, 'rank': 'CDT'}))
+      ..eventsList.addAll([
+        CalendarEvent(id: 'mine', title: 'Drill', kind: EventKind.training, trainingType: 'Drill', startsAt: now, createdBy: 'u1'),
+        CalendarEvent(id: 'theirs', title: 'Firing', kind: EventKind.training, trainingType: 'Firing', startsAt: now, createdBy: 'someone'),
+      ]);
+    final trainer = cadet.copyWith(trainingYear: () => 3);
+    final (c, _) = await pumpLive(tester, trainer, repo: repo, size: const Size(420, 2000));
+
+    c.read(routerProvider).push(Routes.event('theirs'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Edit session'), findsOneWidget);
+    expect(find.byTooltip('Delete session'), findsNothing);
+    await tester.tap(find.byTooltip('Edit session'));
+    await tester.pumpAndSettle();
+    expect(find.text('Type'), findsNothing); // trainers can't turn it into a parade
+    await tester.tap(find.widgetWithText(FilterChip, '1st years'));
+    await tester.tap(find.widgetWithText(FilterChip, '3rd years'));
+    await tester.pump();
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(repo.eventsList.firstWhere((e) => e.id == 'theirs').forYears, [2]);
+
+    c.read(routerProvider).pop();
+    await tester.pumpAndSettle();
+    c.read(routerProvider).push(Routes.event('mine'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete session'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(repo.eventsList.map((e) => e.id), ['theirs']);
+  });
+
+  testWidgets('a 1st year cannot edit or delete events', (tester) async {
+    final repo = FakeUnitRepo()
+      ..eventsList.add(CalendarEvent(id: 's1', title: 'Drill', kind: EventKind.training, startsAt: now, createdBy: 'u1'));
+    final (c, _) = await pumpLive(tester, cadet.copyWith(trainingYear: () => 1), repo: repo, size: const Size(420, 1400));
+    c.read(routerProvider).push(Routes.event('s1'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Edit session'), findsNothing);
+    expect(find.byTooltip('Delete session'), findsNothing);
   });
 
   testWidgets('a 1st year has no training tools', (tester) async {

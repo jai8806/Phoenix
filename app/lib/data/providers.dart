@@ -231,6 +231,26 @@ class EventsController extends LiveListController<CalendarEvent> {
     }
     state = [...state, e]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
   }
+
+  Future<void> edit(CalendarEvent e) async {
+    final live = repo;
+    if (live != null) {
+      await live.updateEvent(e);
+      await reload(live);
+      return;
+    }
+    state = [for (final x in state) x.id == e.id ? e : x]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+  }
+
+  Future<void> remove(String id) async {
+    final live = repo;
+    if (live != null) {
+      await live.deleteEvent(id);
+      await reload(live);
+      return;
+    }
+    state = [for (final x in state) if (x.id != id) x];
+  }
 }
 
 /// The member's own roll-call replies, by event id.

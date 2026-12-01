@@ -12,6 +12,7 @@ import '../../data/providers.dart';
 import '../../data/unit_repository.dart';
 import '../../domain/parade_state.dart';
 import '../../domain/training.dart';
+import '../shared/calendar_screen.dart';
 import '../shared/event_screen.dart';
 import '../shared/widgets.dart';
 import 'nominal_roll_screen.dart';
@@ -397,6 +398,22 @@ class _ParadeStateScreenState extends ConsumerState<ParadeStateScreen> {
         appBar: AppBar(
           title: Text(_training ? 'Training attendance' : 'Parade state'),
           actions: [
+            ...eventActions(
+              context,
+              ref,
+              ref.watch(eventsProvider).where((x) => x.id == widget.event.id).firstOrNull ?? widget.event,
+              onDeleted: () {
+                if (!mounted) return;
+                // Nothing left to save: leave without the "save?" question.
+                setState(() {
+                  _dirty = false;
+                  _notesDirty = false;
+                });
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) Navigator.of(context).pop();
+                });
+              },
+            ),
             if (_dirty)
               TextButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
           ],
