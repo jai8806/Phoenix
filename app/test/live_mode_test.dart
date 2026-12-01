@@ -264,6 +264,16 @@ class FakeUnitRepo implements UnitRepository {
   @override
   Future<void> deleteEvent(String eventId) async => eventsList.removeWhere((x) => x.id == eventId);
 
+  @override
+  Future<void> updateAnnouncement(String id, {required String title, required String body, required bool pinned}) async {
+    final i = announcementsList.indexWhere((a) => a.id == id);
+    final a = announcementsList[i];
+    announcementsList[i] = Announcement(id: id, title: title, body: body, author: a.author, createdAt: a.createdAt, pinned: pinned);
+  }
+
+  @override
+  Future<void> deleteAnnouncement(String id) async => announcementsList.removeWhere((a) => a.id == id);
+
   final detailsById = <String, String?>{};
   @override
   Future<void> updateEventDetails(String eventId, String? details) async => detailsById[eventId] = details;
@@ -535,6 +545,35 @@ void main() {
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('Real unit notice'), findsOneWidget);
+  });
+
+  testWidgets('seniors edit and delete announcements', (tester) async {
+    final repo = FakeUnitRepo()
+      ..announcementsList.add(Announcement(id: 'n1', title: 'Parade', body: 'Sat 0700', author: 'SUO', createdAt: now));
+    final (c, _) = await pumpLive(tester, ano, repo: repo, size: const Size(1280, 900));
+    c.read(routerProvider).go(Routes.commandAnnouncements);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notice-menu-n1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit announcement'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Message'), 'Sat 0630, full uniform');
+    await tester.tap(find.text('Pin to the top'));
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    final n1 = repo.announcementsList.firstWhere((a) => a.id == 'n1');
+    expect(n1.body, 'Sat 0630, full uniform');
+    expect(n1.pinned, isTrue);
+    expect(find.text('Sat 0630, full uniform'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('notice-menu-n1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(repo.announcementsList.where((a) => a.id == 'n1'), isEmpty);
   });
 
   testWidgets('ANO posting goes to the backend; a refusal is shown in the dialog', (tester) async {

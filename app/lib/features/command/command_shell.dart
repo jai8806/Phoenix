@@ -8,6 +8,7 @@ import '../../data/models/user.dart';
 import '../../data/providers.dart';
 import '../cadet/cadet_shell.dart' show ReadableWidth;
 import '../shared/account_actions.dart';
+import '../shared/ncc_logo.dart';
 
 class _Dest {
   const _Dest(this.label, this.icon, this.selectedIcon);
@@ -78,7 +79,7 @@ class CommandShell extends ConsumerWidget {
           ),
           const VerticalDivider(width: 1),
           Expanded(
-            child: Scaffold(appBar: AppBar(title: title, actions: actions), body: ReadableWidth(maxWidth: 1200, child: shell)),
+            child: Scaffold(appBar: AppBar(title: title, actions: [...actions, const Padding(padding: EdgeInsets.only(right: 12), child: NccLogo(height: 36))]), body: ReadableWidth(maxWidth: 1200, child: shell)),
           ),
         ]),
       );

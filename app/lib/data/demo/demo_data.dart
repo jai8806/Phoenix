@@ -7,7 +7,7 @@ import '../models/user.dart';
 /// Sample data for demo mode. The unit and its rhythm follow NCC RVCE; the
 /// people and records are made up.
 abstract final class DemoData {
-  static const unitName = 'NCC RVCE · 2/2 Coy, 6 Kar Sig Regt';
+  static const unitName = 'NCC RVCE · 6 KAR BN NCC';
 
   static const cadet = AppUser(
     id: 'demo-cadet',

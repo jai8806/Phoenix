@@ -1,7 +1,7 @@
 name: phoenix
 description: "Phoenix — the go-to app for NCC cadets and their units."
 publish_to: 'none'
-version: 0.29.0+43
+version: 0.30.0+44
 
 environment:
   sdk: ^3.14.0
@@ -35,6 +35,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/ncc_logo.png
   fonts:
     - family: Inter
       fonts:

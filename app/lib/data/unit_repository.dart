@@ -21,6 +21,10 @@ abstract interface class UnitRepository {
   Future<List<Announcement>> announcements();
   Future<void> postAnnouncement({required String title, required String body, bool pinned = false});
 
+  /// Seniors and the ANO: change or remove a notice.
+  Future<void> updateAnnouncement(String id, {required String title, required String body, required bool pinned});
+  Future<void> deleteAnnouncement(String id);
+
   Future<List<CalendarEvent>> events();
   Future<void> addEvent(CalendarEvent event);
 
@@ -237,6 +241,23 @@ class SupabaseUnitRepository implements UnitRepository {
             .limit(100);
         return [for (final r in rows) announcementFromRow(r)];
       }, 'load announcements');
+
+  @override
+  Future<void> updateAnnouncement(String id, {required String title, required String body, required bool pinned}) =>
+      _guard(() async {
+        final rows = await _client
+            .from('announcements')
+            .update({'title': title, 'body': body, 'pinned': pinned})
+            .eq('id', id)
+            .select('id');
+        if (rows.isEmpty) throw const UnitDataFailure("You don't have permission to edit this announcement.");
+      }, 'save the announcement');
+
+  @override
+  Future<void> deleteAnnouncement(String id) => _guard(() async {
+        final rows = await _client.from('announcements').delete().eq('id', id).select('id');
+        if (rows.isEmpty) throw const UnitDataFailure("You don't have permission to delete this announcement.");
+      }, 'delete the announcement');
 
   @override
   Future<void> postAnnouncement({required String title, required String body, bool pinned = false}) =>

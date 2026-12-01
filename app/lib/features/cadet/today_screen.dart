@@ -13,6 +13,7 @@ import '../shared/event_screen.dart';
 import '../shared/update_banner.dart';
 import '../shared/widgets.dart';
 import 'study_screens.dart';
+import '../shared/ncc_logo.dart';
 
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key});
@@ -32,12 +33,20 @@ class TodayScreen extends ConsumerWidget {
       body: SafeArea(
         child: PageBody(children: [
           const SizedBox(height: Space.md),
-          Text(DateFormat('EEEE, d MMMM').format(now).toUpperCase(),
-              style: t.labelMedium?.copyWith(color: c.onSurfaceVariant, letterSpacing: 1.1)),
-          const SizedBox(height: Space.xs),
-          Text('$greeting, ${user?.firstName ?? 'Cadet'}', style: t.headlineMedium),
-          if (user?.unitName != null)
-            Text(user!.unitName!, style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(DateFormat('EEEE, d MMMM').format(now).toUpperCase(),
+                    style: t.labelMedium?.copyWith(color: c.onSurfaceVariant, letterSpacing: 1.1)),
+                const SizedBox(height: Space.xs),
+                Text('$greeting, ${user?.firstName ?? 'Cadet'}', style: t.headlineMedium),
+                if (user?.unitName != null)
+                  Text(user!.unitName!, style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
+              ]),
+            ),
+            const SizedBox(width: Space.md),
+            const NccLogo(height: 56),
+          ]),
           const SizedBox(height: Space.sm),
           const NccStripe(height: 3, width: 72),
           const SizedBox(height: Space.lg),

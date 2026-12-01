@@ -6,6 +6,7 @@ import '../../core/theme/tokens.dart';
 import '../../data/auth_repository.dart';
 import '../../data/models/sign_up_roster.dart';
 import '../../data/providers.dart';
+import '../shared/ncc_logo.dart';
 
 /// Shown to signed-in users who don't belong to a unit yet: enter the unit
 /// code, then pick your own name from the nominal roll. Members who joined
@@ -126,7 +127,7 @@ class _JoinUnitScreenState extends ConsumerState<JoinUnitScreen> {
                         signOut,
                       ])
                     : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        Icon(Icons.groups_outlined, size: 40, color: c.primary),
+                        const Align(alignment: Alignment.centerLeft, child: NccLogo(height: 72)),
                         const SizedBox(height: Space.md),
                         Text('Join your unit', style: t.headlineSmall),
                         const SizedBox(height: Space.xs),

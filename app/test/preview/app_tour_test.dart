@@ -22,7 +22,7 @@ Future<void> _font(String family, String path) async {
 }
 
 const csuo = AppUser(id: 'u5', fullName: 'Rohan Das', role: AppRole.seniorCadet, appointment: Appointment.csuo, rank: 'CSUO',
-    unitName: 'NCC RVCE · 2/2 Coy, 6 Kar Sig Regt', unitId: 'unit-1');
+    unitName: 'NCC RVCE · 6 KAR BN NCC', unitId: 'unit-1');
 
 FakeUnitRepo _repo() {
   final r = FakeUnitRepo();

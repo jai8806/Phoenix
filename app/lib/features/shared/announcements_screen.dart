@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/tokens.dart';
+import '../../data/models/comms.dart';
 import '../../data/providers.dart';
 import '../../data/unit_repository.dart';
 import 'widgets.dart';
@@ -33,24 +34,73 @@ class AnnouncementsScreen extends ConsumerWidget {
         const EmptyState(icon: Icons.campaign_outlined, title: 'No announcements yet',
             message: 'Posts from your CSUO / SUO and senior cadets will appear here.')
       else
-        ListCard(children: [for (final a in items) AnnouncementTile(a, now: now)]),
+        ListCard(children: [
+          for (final a in items)
+            AnnouncementTile(
+              a,
+              now: now,
+              menu: editable
+                  ? PopupMenuButton<String>(
+                      key: ValueKey('notice-menu-${a.id}'),
+                      tooltip: 'Edit or delete',
+                      icon: const Icon(Icons.more_vert, size: 20),
+                      onSelected: (v) => v == 'edit'
+                          ? showDialog<void>(context: context, builder: (_) => _ComposeDialog(existing: a))
+                          : _delete(context, ref, a),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Edit'))),
+                        PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
+                      ],
+                    )
+                  : null,
+            ),
+        ]),
     ]);
 
     return editable ? body : Scaffold(appBar: AppBar(title: const Text('Announcements')), body: body);
   }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref, Announcement a) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this announcement?'),
+        content: Text('"${a.title}" will be removed for everyone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(announcementsProvider.notifier).remove(a.id);
+      messenger.showSnackBar(const SnackBar(content: Text('Announcement deleted.')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e is UnitDataFailure ? e.message : "Couldn't delete it. Try again.")));
+    }
+  }
 }
 
 class _ComposeDialog extends ConsumerStatefulWidget {
-  const _ComposeDialog();
+  const _ComposeDialog({this.existing});
+
+  /// Editing this notice; null posts a new one.
+  final Announcement? existing;
 
   @override
   ConsumerState<_ComposeDialog> createState() => _ComposeDialogState();
 }
 
 class _ComposeDialogState extends ConsumerState<_ComposeDialog> {
-  final _title = TextEditingController();
-  final _body = TextEditingController();
-  bool _pinned = false;
+  late final _title = TextEditingController(text: widget.existing?.title ?? '');
+  late final _body = TextEditingController(text: widget.existing?.body ?? '');
+  late bool _pinned = widget.existing?.pinned ?? false;
   String? _error;
 
   @override
@@ -73,12 +123,18 @@ class _ComposeDialogState extends ConsumerState<_ComposeDialog> {
       _error = null;
     });
     try {
-      await ref.read(announcementsProvider.notifier).post(
-            title: _title.text.trim(),
-            body: _body.text.trim(),
-            author: me?.displayName ?? 'Unit',
-            pinned: _pinned,
-          );
+      final notices = ref.read(announcementsProvider.notifier);
+      final old = widget.existing;
+      if (old != null) {
+        await notices.edit(old, title: _title.text.trim(), body: _body.text.trim(), pinned: _pinned);
+      } else {
+        await notices.post(
+          title: _title.text.trim(),
+          body: _body.text.trim(),
+          author: me?.displayName ?? 'Unit',
+          pinned: _pinned,
+        );
+      }
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) setState(() => _error = e is UnitDataFailure ? e.message : 'Couldn\'t post. Try again.');
@@ -90,7 +146,7 @@ class _ComposeDialogState extends ConsumerState<_ComposeDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Post announcement'),
+      title: Text(widget.existing == null ? 'Post announcement' : 'Edit announcement'),
       content: SizedBox(
         width: 480,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -114,7 +170,10 @@ class _ComposeDialogState extends ConsumerState<_ComposeDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: _busy ? null : _post, child: const Text('Post announcement')),
+        FilledButton(
+          onPressed: _busy ? null : _post,
+          child: Text(widget.existing == null ? 'Post announcement' : 'Save changes'),
+        ),
       ],
     );
   }

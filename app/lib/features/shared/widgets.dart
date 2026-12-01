@@ -219,10 +219,13 @@ class EventTile extends ConsumerWidget {
 }
 
 class AnnouncementTile extends StatelessWidget {
-  const AnnouncementTile(this.announcement, {super.key, required this.now});
+  const AnnouncementTile(this.announcement, {super.key, required this.now, this.menu});
 
   final Announcement announcement;
   final DateTime now;
+
+  /// Edit / delete for seniors.
+  final Widget? menu;
 
   @override
   Widget build(BuildContext context) {
@@ -237,6 +240,7 @@ class AnnouncementTile extends StatelessWidget {
             const SizedBox(width: Space.xs),
           ],
           Expanded(child: Text(announcement.title, style: t.titleSmall)),
+          ?menu,
         ]),
         const SizedBox(height: Space.xs),
         Text(announcement.body, style: t.bodyMedium),

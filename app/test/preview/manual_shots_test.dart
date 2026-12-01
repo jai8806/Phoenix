@@ -28,7 +28,7 @@ Future<void> _font(String family, String path) async {
   await loader.load();
 }
 
-const unit = 'NCC RVCE · 2/2 Coy, 6 Kar Sig Regt';
+const unit = 'NCC RVCE · 6 KAR BN NCC';
 const cadetUser = AppUser(id: 'u1', fullName: 'Meera Nair', role: AppRole.cadet, wing: Wing.army, division: Division.sw,
     rank: 'CDT', regimentalNo: 'KA2025SWIA0000012', unitName: unit, unitId: 'unit-1', trainingYear: 2);
 const suoUser = AppUser(id: 'u5', fullName: 'Rohan Das', role: AppRole.seniorCadet, appointment: Appointment.suo, rank: 'SUO',
@@ -190,6 +190,13 @@ void main() {
         clockProvider.overrideWithValue(() => now),
       ]);
       await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const PhoenixApp()));
+      await tester.pumpAndSettle();
+      // Let the NCC emblem decode before the picture is taken.
+      await tester.runAsync(() async {
+        for (final e in find.byType(Image).evaluate()) {
+          await precacheImage((e.widget as Image).image, e);
+        }
+      });
       await tester.pumpAndSettle();
       await shot(tester, name);
       if (user != null) {

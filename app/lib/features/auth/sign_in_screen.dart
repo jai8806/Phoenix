@@ -7,6 +7,7 @@ import '../../data/auth_repository.dart';
 import '../../data/models/user.dart';
 import '../../data/providers.dart';
 import '../shared/get_app.dart';
+import '../shared/ncc_logo.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
@@ -196,14 +197,12 @@ class _Wordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
     return Row(children: [
-      Container(
-        width: 48,
-        height: 48,
-        decoration: BoxDecoration(color: c.primary, borderRadius: BorderRadius.circular(Radii.md)),
-        child: Icon(Icons.local_fire_department, color: c.onPrimary, size: 28),
-      ),
+      const NccLogo(height: 64),
       const SizedBox(width: Space.md),
-      Text('PHOENIX', style: Theme.of(context).textTheme.displaySmall?.copyWith(letterSpacing: 2)),
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('PHOENIX', style: Theme.of(context).textTheme.displaySmall?.copyWith(letterSpacing: 2)),
+        Text('NCC RVCE · 6 KAR BN NCC', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onSurfaceVariant, letterSpacing: 0.6)),
+      ]),
     ]);
   }
 }

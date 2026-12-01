@@ -191,6 +191,31 @@ class AnnouncementsController extends LiveListController<Announcement> {
   @override
   Future<List<Announcement>> fetch(UnitRepository repo) => repo.announcements();
 
+  Future<void> edit(Announcement a, {required String title, required String body, required bool pinned}) async {
+    final live = repo;
+    if (live != null) {
+      await live.updateAnnouncement(a.id, title: title, body: body, pinned: pinned);
+      await reload(live);
+      return;
+    }
+    state = [
+      for (final x in state)
+        x.id == a.id
+            ? Announcement(id: a.id, title: title, body: body, author: a.author, createdAt: a.createdAt, pinned: pinned)
+            : x,
+    ];
+  }
+
+  Future<void> remove(String id) async {
+    final live = repo;
+    if (live != null) {
+      await live.deleteAnnouncement(id);
+      await reload(live);
+      return;
+    }
+    state = [for (final x in state) if (x.id != id) x];
+  }
+
   /// Posts to the unit (live) or adds locally (sample). Throws [UnitDataFailure] on failure.
   Future<void> post({required String title, required String body, required String author, bool pinned = false}) async {
     final live = repo;
