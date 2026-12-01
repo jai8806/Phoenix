@@ -9,3 +9,4 @@ __pycache__/
 test/preview/*.png
 app/Phoenix-web-*.zip
 app/test/preview/manual/
+/Phoenix_User_Manual.pdf
