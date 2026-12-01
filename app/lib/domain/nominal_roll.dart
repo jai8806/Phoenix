@@ -56,10 +56,10 @@ enum RollFormat {
             RollColumn('EMAIL ID', 37.0, (c, _) => _t(c, 'email'), needs: 'email'),
             RollColumn('NO OF CAMPS ATTENDED', 12.6, (c, _) => c.text('camps_attended') ?? '0'),
             RollColumn('VEG/NON VEG', 9.7, (c, _) => _t(c, 'food'), needs: 'food'),
-            RollColumn('REMARKS', 12.0, (c, _) => _t(c, 'remarks')),
             RollColumn('Acc no.', 25.1, (c, _) => _t(c, 'account_no'), needs: 'account_no'),
             RollColumn('IFSC Code', 13.7, (c, _) => _t(c, 'ifsc'), needs: 'ifsc'),
             RollColumn('AADHAR NUMBER', 24.3, (c, _) => _t(c, 'aadhaar'), needs: 'aadhaar'),
+            RollColumn('REMARKS', 12.0, (c, _) => _t(c, 'remarks')),
           ],
         RollFormat.cocNotice => [
             RollColumn('Regt No', 18.9, (c, _) => c.regtNo, needs: 'regt_no'),

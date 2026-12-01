@@ -20,6 +20,10 @@ void main() {
     final missing = missingFor(RollFormat.unitSample, cadets);
     expect(missing['AADHAR NUMBER'], ['TEST CADET SD']);
     expect(missing.containsKey('ONLINE REGT NO'), isFalse);
+    // The AAC Kannur sheet ends with Remarks, after the bank and Aadhaar columns.
+    expect(RollFormat.unitSample.columns.last.header, 'REMARKS');
+    expect(RollFormat.unitSample.columns.map((c) => c.header).toList().reversed.take(4).toList(),
+        ['REMARKS', 'AADHAR NUMBER', 'IFSC Code', 'Acc no.']);
     expect(cadets.first.nccYear(DateTime(2026, 11, 29)), 3);
     expect(rec('x', 'y', 'SD', more: {'enrol_year': 2026}).nccYear(DateTime(2026, 11, 29)), 1);
     expect(rec('x', 'y', 'SD', more: {'enrol_year': 2026}).nccYear(DateTime(2027, 3, 1)), 1);
