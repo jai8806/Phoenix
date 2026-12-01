@@ -31,14 +31,17 @@ enum RollFormat {
   /// The layout the unit sent for AAC (DSC Centre, Kannur). The default.
   unitSample('Unit format (as sent for AAC Kannur)'),
 
-  /// The columns 2 Kar Bn asked for in its COC camp letters (ALC V, 2026-27).
-  cocNotice('2 Kar Bn notice format (COC camps)'),
+  /// The NR sheet for COC camps: title, "CAMP :" line, one header row.
+  cocNotice('COC camps format (NR sheet)'),
 
   /// Every detail on record, for the unit's own master copy.
   full('Full details (master copy)');
 
   const RollFormat(this.label);
   final String label;
+
+  /// The COC sheet has a "CAMP :" line and a one-row header.
+  bool get hasCampLine => this == RollFormat.cocNotice;
 
   List<RollColumn> get columns => switch (this) {
         RollFormat.unitSample => [
@@ -62,24 +65,24 @@ enum RollFormat {
             RollColumn('REMARKS', 12.0, (c, _) => _t(c, 'remarks')),
           ],
         RollFormat.cocNotice => [
-            RollColumn('Regt No', 18.9, (c, _) => c.regtNo, needs: 'regt_no'),
-            RollColumn('Rank', 7.1, (c, _) => c.rank),
-            RollColumn('Name', 28.0, (c, _) => c.name),
-            RollColumn('Father Name', 23.9, (c, _) => _t(c, 'father_name'), needs: 'father_name'),
-            RollColumn('Address', 40.0, (c, _) => _address(c), needs: 'permanent_address'),
-            RollColumn('Institution', 14.0, (_, s) => s.institution),
-            RollColumn('Unit', 14.0, (_, s) => s.unit),
-            RollColumn('Govt /FSFS', 10.0, (_, s) => s.govtPvt),
-            RollColumn('Veg/N Veg', 9.7, (c, _) => _t(c, 'food'), needs: 'food'),
-            RollColumn('DoB', 12.6, (c, _) => _d(c.date('dob')), needs: 'dob'),
-            RollColumn('E-Mail ID', 34.0, (c, _) => _t(c, 'email'), needs: 'email'),
-            RollColumn('Mobile No (Whatsapp)', 14.0, (c, _) => _t(c, 'mobile'), needs: 'mobile'),
-            RollColumn('Aadhar No', 16.0, (c, _) => _t(c, 'aadhaar'), needs: 'aadhaar'),
-            RollColumn('Blood Gp', 8.7, (c, _) => _t(c, 'blood_group'), needs: 'blood_group'),
-            RollColumn('Bank Name', 22.0, (c, _) => _t(c, 'bank_name'), needs: 'bank_name'),
-            RollColumn('Account No', 20.0, (c, _) => _t(c, 'account_no'), needs: 'account_no'),
+            RollColumn('ONLINE REGT NO', 18.9, (c, _) => c.regtNo, needs: 'regt_no'),
+            RollColumn('RANK', 7.1, (c, _) => c.rank),
+            RollColumn('CADET NAME', 28.0, (c, _) => c.name),
+            RollColumn('INSTITUTION', 14.0, (_, s) => s.institution),
+            RollColumn('NAME OF UNIT', 14.0, (_, s) => s.unit),
+            RollColumn('GOVT/PVT/FSFS', 11.7, (_, s) => s.govtPvt),
+            RollColumn("FATHER'S NAME", 23.9, (c, _) => _t(c, 'father_name'), needs: 'father_name'),
+            RollColumn('HOME ADDRESS', 40.0, (c, _) => _address(c), needs: 'permanent_address'),
+            RollColumn('DATE OF BIRTH', 12.6, (c, _) => _d(c.date('dob')), needs: 'dob'),
+            RollColumn('DATE OF ENROL', 10.7, (c, _) => _d(c.date('enrolled_on')), needs: 'enrolled_on'),
+            RollColumn('BLOOD GROUP', 8.7, (c, _) => _t(c, 'blood_group'), needs: 'blood_group'),
+            RollColumn('EMAIL ID', 34.0, (c, _) => _t(c, 'email'), needs: 'email'),
+            RollColumn('MOB NO', 14.0, (c, _) => _t(c, 'mobile'), needs: 'mobile'),
+            RollColumn('VEG/NON VEG', 9.7, (c, _) => _t(c, 'food'), needs: 'food'),
+            RollColumn('AADHAAR NUMBER', 16.0, (c, _) => _t(c, 'aadhaar'), needs: 'aadhaar'),
+            RollColumn('Acc no.', 20.0, (c, _) => _t(c, 'account_no'), needs: 'account_no'),
             RollColumn('IFSC Code', 13.7, (c, _) => _t(c, 'ifsc'), needs: 'ifsc'),
-            RollColumn('Acct Holder Name', 26.0, (c, _) => _t(c, 'account_holder'), needs: 'account_holder'),
+            RollColumn('BANK', 22.0, (c, _) => _t(c, 'bank_name'), needs: 'bank_name'),
           ],
         RollFormat.full => [
             for (final f in cadetFields)
@@ -120,11 +123,14 @@ Uint8List buildNominalRoll({
   required RollFormat format,
   required Iterable<CadetRecord> cadets,
   RollSettings settings = const RollSettings(),
+  String camp = '',
 }) {
   final cols = format.columns;
   final ordered = rollOrder(cadets);
   return buildRollXlsx(
     title: title,
+    subtitle: format.hasCampLine ? 'CAMP  :  ${camp.trim()}' : null,
+    singleHeader: format.hasCampLine,
     headers: ['SL NO', for (final c in cols) c.header],
     widths: [5.9, for (final c in cols) c.width],
     rows: [

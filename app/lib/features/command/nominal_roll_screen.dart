@@ -314,6 +314,8 @@ class _GenerateSheetState extends ConsumerState<_GenerateSheet> {
   late final _institution = TextEditingController(text: _pref('roll_institution') ?? 'RVCE');
   late final _unit = TextEditingController(text: _pref('roll_unit') ?? '6 KAR BN');
   late final _govt = TextEditingController(text: _pref('roll_govt') ?? 'PVT');
+  late final _camp = TextEditingController(text: widget.event?.title.toUpperCase() ?? '');
+  static const _cocTitle = 'NOMINAL ROLL - 3 KAR BN NCC';
   RollFormat _format = RollFormat.unitSample;
   bool _busy = false;
 
@@ -321,7 +323,7 @@ class _GenerateSheetState extends ConsumerState<_GenerateSheet> {
 
   @override
   void dispose() {
-    for (final c in [_title, _institution, _unit, _govt]) {
+    for (final c in [_title, _institution, _unit, _govt, _camp]) {
       c.dispose();
     }
     super.dispose();
@@ -341,8 +343,10 @@ class _GenerateSheetState extends ConsumerState<_GenerateSheet> {
         format: _format,
         cadets: widget.cadets,
         settings: RollSettings(institution: _institution.text.trim(), unit: _unit.text.trim(), govtPvt: _govt.text.trim()),
+        camp: _camp.text,
       );
-      final safe = title.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+      final name = _format.hasCampLine && _camp.text.trim().isNotEmpty ? 'NR ${_camp.text.trim()}' : title;
+      final safe = name.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
       await saveOrShareFile(
         bytes,
         fileName: '${safe.isEmpty ? 'Nominal roll' : safe}.xlsx',
@@ -378,12 +382,29 @@ class _GenerateSheetState extends ConsumerState<_GenerateSheet> {
           Text('Format', style: t.labelLarge),
           RadioGroup<RollFormat>(
             groupValue: _format,
-            onChanged: (v) => setState(() => _format = v ?? _format),
+            onChanged: (v) => setState(() {
+              _format = v ?? _format;
+              // The COC sheet has its own title; the camp goes on the line below.
+              final t = _title.text.trim();
+              if (_format.hasCampLine && (t.isEmpty || t.startsWith('NOMINAL ROLL OF'))) _title.text = _cocTitle;
+              if (!_format.hasCampLine && t == _cocTitle) {
+                _title.text = widget.event == null ? 'NOMINAL ROLL OF ' : 'NOMINAL ROLL OF ${widget.event!.title.toUpperCase()}';
+              }
+            }),
             child: Column(children: [
               for (final f in RollFormat.values)
                 RadioListTile<RollFormat>(value: f, contentPadding: EdgeInsets.zero, dense: true, title: Text(f.label)),
             ]),
           ),
+          if (_format.hasCampLine) ...[
+            TextField(
+              key: const ValueKey('roll-camp'),
+              controller: _camp,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Camp (second row)', hintText: 'CATC-II, 3 KAR BN, 10-19 DEC 2026'),
+            ),
+            const SizedBox(height: Space.sm),
+          ],
           Row(children: [
             Expanded(child: TextField(controller: _institution, decoration: const InputDecoration(labelText: 'Institution'))),
             const SizedBox(width: Space.sm),

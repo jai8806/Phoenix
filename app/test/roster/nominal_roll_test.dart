@@ -29,6 +29,18 @@ void main() {
     expect(rec('x', 'y', 'SD', more: {'enrol_year': 2026}).nccYear(DateTime(2027, 3, 1)), 1);
   });
 
+  test('COC camps sheet follows the NR template: title, CAMP line, one header row', () {
+    expect(['SL NO', for (final c in RollFormat.cocNotice.columns) c.header], [
+      'SL NO', 'ONLINE REGT NO', 'RANK', 'CADET NAME', 'INSTITUTION', 'NAME OF UNIT', 'GOVT/PVT/FSFS', "FATHER'S NAME",
+      'HOME ADDRESS', 'DATE OF BIRTH', 'DATE OF ENROL', 'BLOOD GROUP', 'EMAIL ID', 'MOB NO', 'VEG/NON VEG',
+      'AADHAAR NUMBER', 'Acc no.', 'IFSC Code', 'BANK',
+    ]);
+    final cadets = [rec('KA2024SDIA9990092', 'TEST CADET SD', 'SD', more: {'mobile': '9000000000', 'bank_name': 'TEST BANK'})];
+    Directory('test/preview/out').createSync(recursive: true);
+    File('test/preview/out/roll_coc_sample.xlsx').writeAsBytesSync(buildNominalRoll(
+        title: 'NOMINAL ROLL - 3 KAR BN NCC', format: RollFormat.cocNotice, cadets: cadets, camp: 'CATC-II'));
+  });
+
   // With the real roster (not in the repo), write samples for a visual check.
   final real = File('../content/build/roster/cadets_2026.json');
   test('real roster preview', () {
@@ -41,7 +53,7 @@ void main() {
     File('test/preview/out/roll_unit.xlsx').writeAsBytesSync(
         buildNominalRoll(title: 'NOMINAL ROLL OF AAC - DSC Centre Kannur', format: RollFormat.unitSample, cadets: third));
     File('test/preview/out/roll_coc.xlsx').writeAsBytesSync(
-        buildNominalRoll(title: 'NOMINAL ROLL OF ALC V - NOV/DEC 2026', format: RollFormat.cocNotice, cadets: third));
+        buildNominalRoll(title: 'NOMINAL ROLL - 3 KAR BN NCC', format: RollFormat.cocNotice, cadets: third, camp: 'CATC-II'));
     File('test/preview/out/roll_full.xlsx')
         .writeAsBytesSync(buildNominalRoll(title: 'MASTER ROLL', format: RollFormat.full, cadets: cadets));
   }, skip: !real.existsSync());
