@@ -14,6 +14,7 @@ import '../../data/models/test.dart';
 import '../../data/providers.dart';
 import '../../domain/omr/exam_pattern.dart';
 import '../../domain/omr/exam_session.dart';
+import '../shared/exam_guard.dart';
 import '../shared/widgets.dart';
 import 'omr_sheet_pdf.dart';
 import 'scan_runner.dart';
@@ -32,12 +33,18 @@ class ExamScreen extends ConsumerStatefulWidget {
   ConsumerState<ExamScreen> createState() => _ExamScreenState();
 }
 
-class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObserver {
+class _ExamScreenState extends ConsumerState<ExamScreen> {
   Timer? _tick;
   List<PaperItem>? _paper;
   String? _loadError;
-  bool _scanning = false; // the cadet chose to scan before time was up
-  int _focusLost = 0;
+  late bool _scanning = _session.finished; // the cadet chose to scan before time was up
+
+  /// Leaving the app and going online, kept on the phone.
+  late final ExamSession _session = ExamSession.load(
+    ref.read(sharedPreferencesProvider),
+    userId: ref.read(authControllerProvider)?.id ?? '',
+    testId: widget.testId,
+  );
 
   // After submitting.
   Map<int, int?>? _submittedSheet;
@@ -46,7 +53,6 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _tick = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return;
       setState(() {});
@@ -58,15 +64,24 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final t = _test;
-    if (t != null && state == AppLifecycleState.paused && examPhase(t, DateTime.now()) == ExamPhase.paper) _focusLost++;
+  /// The sheet is read offline, so nobody looks answers up between the paper and the scan.
+  Future<String?> _beforeScan() async {
+    final security = ref.read(examSecurityProvider);
+    if (!security.checksOnline || await security.isOnline() != true) return null;
+    _session.countWentOnline();
+    return 'Stay in Airplane mode until your sheet is read. Turn it back on, then take the photo. '
+        'Going online before the scan is recorded.';
+  }
+
+  /// Submitting needs the internet back.
+  Future<String?> _beforeSubmit() async {
+    final security = ref.read(examSecurityProvider);
+    if (!security.checksOnline || await security.isOnline() != false) return null;
+    return 'Your answers are read and locked. Now turn Airplane mode OFF, wait for internet, then tap Submit.';
   }
 
   TestDefinition? get _test {
@@ -120,7 +135,12 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
     } else {
       switch (phase) {
         case ExamPhase.waiting:
-          body = _Lobby(test: t, set: _set, onRefresh: () => ref.read(testsProvider.notifier).reload());
+          body = _Lobby(
+            test: t,
+            set: _set,
+            secure: ref.read(examSecurityProvider).checksOnline,
+            onRefresh: () => ref.read(testsProvider.notifier).reload(),
+          );
         case ExamPhase.paper when !_scanning:
           _loadPaper(t);
           title = '${t.title} · Set $_set';
@@ -128,7 +148,10 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
               ? EmptyState(icon: Icons.cloud_off, title: "Couldn't load the paper", message: _loadError!)
               : _paper == null
                   ? const Center(child: CircularProgressIndicator())
-                  : _PaperView(
+                  : ExamGuard(
+                      session: _session,
+                      timerRunning: true,
+                      child: _PaperView(
                       test: t,
                       set: _set,
                       paper: _paper!,
@@ -145,8 +168,12 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
                             ],
                           ),
                         );
-                        if (ok == true) setState(() => _scanning = true);
+                        if (ok == true) {
+                          _session.finish();
+                          setState(() => _scanning = true);
+                        }
                       },
+                    ),
                     );
         case ExamPhase.paper:
         case ExamPhase.scanning:
@@ -160,9 +187,13 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
                   test: t,
                   set: _set,
                   paper: _paper!,
-                  focusLost: _focusLost,
+                  focusLost: _session.leftApp,
+                  wentOnline: _session.wentOnline,
                   closesAt: t.closesAt,
+                  beforeScan: _beforeScan,
+                  beforeSubmit: _beforeSubmit,
                   onSubmitted: (sheet, score) => setState(() {
+                    _session.clear();
                     _submittedSheet = sheet;
                     _score = score;
                   }),
@@ -182,10 +213,13 @@ class _ExamScreenState extends ConsumerState<ExamScreen> with WidgetsBindingObse
 String fmtScore(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
 class _Lobby extends StatelessWidget {
-  const _Lobby({required this.test, required this.set, required this.onRefresh});
+  const _Lobby({required this.test, required this.set, required this.onRefresh, this.secure = false});
 
   final TestDefinition test;
   final String set;
+
+  /// The Android app: the paper is read offline.
+  final bool secure;
   final VoidCallback onRefresh;
 
   @override
@@ -211,11 +245,17 @@ class _Lobby extends StatelessWidget {
           '+${fmtScore(test.marking.correct)} / −${fmtScore(test.marking.wrong)}',
           style: t.titleSmall),
       const SectionHeader('Before you start'),
-      const ListCard(children: [
-        ListTile(leading: Icon(Icons.edit_outlined), title: Text('A black or blue ball pen')),
-        ListTile(leading: Icon(Icons.description_outlined), title: Text('Your printed Phoenix OMR sheet'), subtitle: Text('Write your regimental number and name on it.')),
-        ListTile(leading: Icon(Icons.radio_button_checked), title: Text('Fill each circle fully'), subtitle: Text('One answer per question. Two marks count as wrong.')),
-        ListTile(leading: Icon(Icons.photo_camera_outlined), title: Text('At the end you will photograph the sheet'), subtitle: Text('Keep it flat and clean; don\'t fold it.')),
+      ListCard(children: [
+        if (secure)
+          const ListTile(
+            leading: Icon(Icons.airplanemode_active),
+            title: Text('Keep internet ON until the paper downloads'),
+            subtitle: Text('Then turn on Airplane mode: the paper only opens offline. Turn internet back on after your sheet is read, to submit.'),
+          ),
+        const ListTile(leading: Icon(Icons.edit_outlined), title: Text('A black or blue ball pen')),
+        const ListTile(leading: Icon(Icons.description_outlined), title: Text('Your printed Phoenix OMR sheet'), subtitle: Text('Write your regimental number and name on it.')),
+        const ListTile(leading: Icon(Icons.radio_button_checked), title: Text('Fill each circle fully'), subtitle: Text('One answer per question. Two marks count as wrong.')),
+        const ListTile(leading: Icon(Icons.photo_camera_outlined), title: Text('At the end you will photograph the sheet'), subtitle: Text('Keep it flat and clean; don\'t fold it.')),
       ]),
       const SizedBox(height: Space.xl),
       Center(
@@ -330,15 +370,25 @@ class ScanFlow extends ConsumerStatefulWidget {
     required this.paper,
     required this.focusLost,
     required this.onSubmitted,
+    this.wentOnline = 0,
     this.closesAt,
     this.pick,
+    this.beforeScan,
+    this.beforeSubmit,
   });
 
   final TestDefinition test;
   final String set;
   final List<PaperItem> paper;
   final int focusLost;
+  final int wentOnline;
   final DateTime? closesAt;
+
+  /// A reason not to read the sheet yet (still online), or null to go ahead.
+  final Future<String?> Function()? beforeScan;
+
+  /// A reason not to submit yet (still offline), or null to go ahead.
+  final Future<String?> Function()? beforeSubmit;
   final void Function(Map<int, int?> sheet, double score) onSubmitted;
 
   /// Picks a photo; replaced in tests.
@@ -365,6 +415,11 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
   }
 
   Future<void> _take(ImageSource source) async {
+    final stop = await widget.beforeScan?.call();
+    if (stop != null) {
+      if (mounted) setState(() => _problem = stop);
+      return;
+    }
     final photo = await _pick(source);
     if (photo == null || !mounted) return;
     setState(() {
@@ -392,6 +447,11 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
   Future<void> _submit() async {
     final scan = _scan!;
     final repo = ref.read(unitRepositoryProvider);
+    final wait = await widget.beforeSubmit?.call();
+    if (wait != null) {
+      if (mounted) setState(() => _submitError = wait);
+      return;
+    }
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -405,7 +465,12 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
       final score = repo == null
           ? 0.0
           : await repo.submitAttempt(widget.test.id, answers,
-              focusLost: widget.focusLost, sheetPath: path, setLabel: widget.set, scanFlags: flags, corrected: _fixed.length);
+              focusLost: widget.focusLost,
+              wentOnline: widget.wentOnline,
+              sheetPath: path,
+              setLabel: widget.set,
+              scanFlags: flags,
+              corrected: _fixed.length);
       if (!mounted) return;
       ref.read(testsProvider.notifier).markTaken(widget.test.id, score);
       widget.onSubmitted(sheet, score);

@@ -23,6 +23,7 @@ import 'package:phoenix/domain/precis_search.dart';
 import 'package:phoenix/domain/omr/exam_pattern.dart';
 import 'package:phoenix/domain/omr/progress.dart';
 import 'package:phoenix/domain/event_report.dart';
+import 'package:phoenix/features/shared/exam_guard.dart';
 import 'package:phoenix/features/shared/get_app.dart';
 import 'package:phoenix/domain/parade_state.dart';
 import 'package:phoenix/domain/practice.dart';
@@ -274,6 +275,9 @@ class FakeUnitRepo implements UnitRepository {
   @override
   Future<void> deleteAnnouncement(String id) async => announcementsList.removeWhere((a) => a.id == id);
 
+  int lastFocusLost = 0;
+  int lastWentOnline = 0;
+
   final detailsById = <String, String?>{};
   @override
   Future<void> updateEventDetails(String eventId, String? details) async => detailsById[eventId] = details;
@@ -404,7 +408,14 @@ class FakeUnitRepo implements UnitRepository {
 
   @override
   Future<double> submitAttempt(String testId, Map<String, int> answers,
-      {int focusLost = 0, String? sheetPath, String? setLabel, int scanFlags = 0, int corrected = 0}) async {
+      {int focusLost = 0,
+      int wentOnline = 0,
+      String? sheetPath,
+      String? setLabel,
+      int scanFlags = 0,
+      int corrected = 0}) async {
+    lastFocusLost = focusLost;
+    lastWentOnline = wentOnline;
     lastSetLabel = setLabel;
     lastScanFlags = scanFlags;
     if (failSubmit) {
@@ -500,9 +511,24 @@ const cadet = AppUser(id: 'u1', fullName: 'Meera Nair', role: AppRole.cadet, win
 const ano = AppUser(id: 'u2', fullName: 'Kavitha Iyer', role: AppRole.ano, rank: 'Lt',
     unitName: 'Test Unit', unitId: 'unit-1');
 
+/// The Android app's exam lock, with the network switched by the test.
+class FakeExamSecurity implements ExamSecurity {
+  bool online = true;
+  final locks = <bool>[];
+  @override
+  bool get checksOnline => true;
+  @override
+  bool get blocksCapture => true;
+  @override
+  Future<void> lock(bool on) async => locks.add(on);
+  @override
+  Future<bool?> isOnline() async => online;
+}
+
 Future<(ProviderContainer, FakeUnitRepo)> pumpLive(WidgetTester tester, AppUser user,
     {FakeUnitRepo? repo, Size size = const Size(420, 900), PrecisPackStore? store,
-    FigureFileStore? figureStore, Future<Uint8List?> Function(String url)? downloader}) async {
+    FigureFileStore? figureStore, Future<Uint8List?> Function(String url)? downloader,
+    ExamSecurity? security}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -515,6 +541,7 @@ Future<(ProviderContainer, FakeUnitRepo)> pumpLive(WidgetTester tester, AppUser 
     precisPackStoreProvider.overrideWithValue(store ?? MemoryPrecisPackStore()),
     figureFileStoreProvider.overrideWithValue(figureStore ?? MemoryFigureFileStore()),
     figureDownloaderProvider.overrideWithValue(downloader ?? (_) async => null),
+    if (security != null) examSecurityProvider.overrideWithValue(security),
   ]);
   addTearDown(c.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const PhoenixApp()));
@@ -865,6 +892,80 @@ void main() {
     expect(find.text('Submitted'), findsOneWidget); // no second attempt
   });
 
+  testWidgets('secure exam on Android: paper only offline, going online and leaving are counted, submit needs internet',
+      (tester) async {
+    final repo = await repoWithTest();
+    final security = FakeExamSecurity(); // online when the test opens
+    final (c, _) = await pumpLive(tester, cadet, repo: repo, security: security);
+    await tester.tap(find.text('Learn'));
+    await tester.pumpAndSettle();
+    c.read(routerProvider).push(Routes.quiz('h1'));
+    await tester.pumpAndSettle();
+    expect(security.locks, [true]); // secure screen and pinning on
+    expect(find.text('Turn on Airplane mode'), findsOneWidget);
+    expect(find.text('Alpha'), findsNothing); // the paper is hidden while online
+
+    security.online = false;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha'), findsWidgets);
+
+    // Wi-Fi comes back mid-exam: the paper hides and it is counted.
+    security.online = true;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('You are online'), findsOneWidget);
+    expect(find.text('Alpha'), findsNothing);
+    security.online = false;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    // Leaving the app hides the paper and is counted.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(find.text('The paper is hidden'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+
+    // Finish offline: answers lock, and submitting waits for the internet.
+    await answerAll(tester, ['Alpha', 'Alpha', 'Alpha']);
+    expect(find.textContaining('turn Airplane mode OFF'), findsOneWidget);
+    expect(repo.submissions, isEmpty);
+    expect(find.text('Alpha'), findsNothing);
+    expect(security.locks.last, false); // unlocked once the paper is closed
+
+    security.online = true;
+    await tester.tap(find.widgetWithText(FilledButton, 'Submit'));
+    await tester.pumpAndSettle();
+    expect(find.text('6 / 6'), findsOneWidget);
+    expect(repo.lastWentOnline, 1);
+    expect(repo.lastFocusLost, 1);
+  });
+
+  test('an exam kept on the phone survives a restart, and reopening counts as leaving', () {
+    final first = ExamSession.load(null, userId: 'u1', testId: 'keep');
+    first
+      ..start(now)
+      ..setAnswer('q1', 2)
+      ..countWentOnline();
+    final again = ExamSession.load(null, userId: 'u1', testId: 'keep');
+    expect(again.startedAt, now);
+    expect(again.answers, {'q1': 2});
+    expect(again.wentOnline, 1);
+    expect(again.leftApp, 1);
+    again.finish();
+    final third = ExamSession.load(null, userId: 'u1', testId: 'keep');
+    expect(third.finished, isTrue);
+    expect(third.leftApp, 1); // reopening after Finish is not leaving the exam
+    third.clear();
+    expect(ExamSession.load(null, userId: 'u1', testId: 'keep').startedAt, isNull);
+  });
+
   testWidgets('a failed submission keeps the answers and can be sent again', (tester) async {
     final repo = (await repoWithTest())..failSubmit = true;
     final (c, _) = await pumpLive(tester, cadet, repo: repo);
@@ -875,7 +976,7 @@ void main() {
     await answerAll(tester, ['Alpha', 'Alpha', 'Alpha']);
     expect(find.text('Not submitted yet'), findsOneWidget);
     repo.failSubmit = false;
-    await tester.tap(find.text('Submit again'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Submit'));
     await tester.pumpAndSettle();
     expect(find.text('6 / 6'), findsOneWidget);
   });

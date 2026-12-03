@@ -13,8 +13,9 @@ import 'package:phoenix/domain/omr/exam_pattern.dart';
 import 'package:phoenix/domain/omr/exam_session.dart';
 import 'package:phoenix/domain/omr/omr_layout.dart';
 import 'package:phoenix/features/omr/exam_screen.dart';
+import 'package:phoenix/features/shared/exam_guard.dart';
 
-import '../live_mode_test.dart' show FakeUnitRepo, LiveAuth, cadet, now;
+import '../live_mode_test.dart' show FakeExamSecurity, FakeUnitRepo, LiveAuth, cadet, now;
 import 'synthetic_sheet.dart';
 
 List<Question> examBank() => [
@@ -27,6 +28,17 @@ List<Question> examBank() => [
 
 void main() {
   testWidgets('a full OMR mock: lobby, start, paper, scan, confirm, submit, result', (tester) async {
+    await runMock(tester);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  testWidgets('a secure OMR mock on Android: paper offline, sheet read offline, submitted online', (tester) async {
+    await runMock(tester, security: FakeExamSecurity());
+  }, timeout: const Timeout(Duration(minutes: 3)));
+}
+
+/// [security]: the Android exam lock, network switched by the test.
+Future<void> runMock(WidgetTester tester, {FakeExamSecurity? security}) async {
+  {
     final repo = FakeUnitRepo()..bank.addAll(examBank());
     final pick = pickForPattern(bCertPattern, repo.bank, rng: math.Random(3));
     final entries = pick.byNumber.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
@@ -66,6 +78,7 @@ void main() {
       clockProvider.overrideWithValue(() => now),
       precisPackStoreProvider.overrideWithValue(MemoryPrecisPackStore()),
       sheetPhotoSourceProvider.overrideWithValue((_) async => photo),
+      if (security != null) examSecurityProvider.overrideWithValue(security),
     ]);
     addTearDown(c.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const PhoenixApp()));
@@ -87,6 +100,16 @@ void main() {
     await c.read(testsProvider.notifier).reload();
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(milliseconds: 300));
+    if (security != null) {
+      // The paper is downloaded but stays hidden until the phone is offline.
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Turn on Airplane mode'), findsOneWidget);
+      expect(find.textContaining('$firstNumber. ${paper.first.question.prompt}'), findsNothing);
+      expect(security.locks, [true]);
+      security.online = false;
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     expect(find.textContaining('$firstNumber. ${paper.first.question.prompt}'), findsOneWidget);
     expect(find.textContaining('Set $set'), findsWidgets);
 
@@ -94,7 +117,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Scan my sheet'));
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Take photo of my sheet'));
+    if (security != null) {
+      expect(security.locks.last, false); // the paper is closed: unlocked for the camera
+      // Going online before the sheet is read is refused and counted.
+      security.online = true;
+      await tester.tap(find.text('Take photo of my sheet'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('Stay in Airplane mode until your sheet is read'), findsOneWidget);
+      security.online = false;
+      await tester.tap(find.text('Take another photo'));
+    } else {
+      await tester.tap(find.text('Take photo of my sheet'));
+    }
     await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 6)));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 2)));
@@ -111,9 +145,18 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    if (security != null) {
+      // Still offline: the answers are read and locked; submitting needs the internet.
+      await tester.tap(find.text('Submit answers'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('turn Airplane mode OFF'), findsOneWidget);
+      expect(repo.submissions, isEmpty);
+      security.online = true;
+    }
     await tester.tap(find.text('Submit answers'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pump(const Duration(milliseconds: 300));
+    if (security != null) expect(repo.lastWentOnline, 1);
 
     final (testId, answers) = repo.submissions.single;
     expect(testId, created.id);
@@ -125,5 +168,5 @@ void main() {
     expect(repo.uploads[created.id], greaterThan(10000));
     expect(find.textContaining('Each paper'.toUpperCase()), findsOneWidget);
     expect(find.text('You would pass every paper.'), findsOneWidget);
-  }, timeout: const Timeout(Duration(minutes: 3)));
+  }
 }

@@ -12,6 +12,7 @@ import '../../data/exam/exam_data.dart';
 import '../../data/exam/insights.dart';
 import '../../data/models/test.dart';
 import '../../data/providers.dart';
+import '../shared/exam_guard.dart';
 import '../shared/widgets.dart';
 
 /// Runs a test: a unit test by id, or 'practice' / 'fall-in' drawn from the bank.
@@ -24,7 +25,7 @@ class QuizScreen extends ConsumerStatefulWidget {
   ConsumerState<QuizScreen> createState() => _QuizScreenState();
 }
 
-class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObserver {
+class _QuizScreenState extends ConsumerState<QuizScreen> {
   late final String _title;
   List<Question> _questions = const [];
   late final MarkingScheme _marking;
@@ -43,13 +44,13 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
   bool _submitting = false;
   String? _submitError;
   double? _serverScore;
-  int _focusLost = 0;
-  bool _reviewOnly = false;
+
+  /// A unit test being sat: secure mode, kept on the phone across restarts.
+  ExamSession? _session;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     final bank = ref.read(questionBankProvider);
     final rng = Random();
     TestDefinition? def;
@@ -62,6 +63,10 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
       _limit = Duration(minutes: def.durationMinutes);
       if (ref.read(unitRepositoryProvider) != null) {
         _hosted = def;
+        if (!def.attempted) {
+          _session = ExamSession.load(ref.read(sharedPreferencesProvider),
+              userId: ref.read(authControllerProvider)?.id ?? '', testId: def.id);
+        }
         _openHosted(def);
         return;
       }
@@ -133,8 +138,9 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
       setState(() {
         _loading = false;
         _questions = def.attempted ? questions : (List.of(questions)..shuffle());
+        final session = _session;
+        if (session != null) _answers.addAll(session.answers);
         if (def.attempted) {
-          _reviewOnly = true;
           _serverScore = def.myScore;
           for (final e in mine.entries) {
             if (e.value != null) _answers[e.key] = e.value!;
@@ -142,7 +148,14 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
           _result = scoreTest(questions: _questions, answers: _answers, marking: _marking);
         }
       });
-      if (!def.attempted) _startTimer();
+      if (!def.attempted) {
+        // Pressed Submit before (perhaps offline): send it, never reopen the paper.
+        if (_session?.finished ?? false) {
+          await _submit();
+          return;
+        }
+        _startTimer();
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -155,20 +168,26 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
 
   void _startTimer() {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || _result != null || _submitting) return;
-      setState(() => _elapsed += const Duration(seconds: 1));
+      if (!mounted || _result != null || _submitting || _submitError != null) return;
+      final session = _session;
+      if (session != null) {
+        // A unit test's clock starts when the paper first shows and survives restarts.
+        final started = session.startedAt;
+        setState(() => _elapsed = started == null ? Duration.zero : ref.read(clockProvider)().difference(started));
+      } else {
+        setState(() => _elapsed += const Duration(seconds: 1));
+      }
       if (_elapsed >= _limit) _submit();
     });
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_hosted != null && _result == null && !_reviewOnly && state == AppLifecycleState.paused) _focusLost++;
+  void _answer(String questionId, int? option) {
+    setState(() => option == null ? _answers.remove(questionId) : _answers[questionId] = option);
+    _session?.setAnswer(questionId, option);
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -179,14 +198,25 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
     final hosted = _hosted;
     if (hosted == null) return setState(() => _result = local);
 
+    final session = _session;
+    session?.finish(); // the paper stays closed from here on
+    final security = ref.read(examSecurityProvider);
+    if (security.checksOnline && await security.isOnline() == false) {
+      if (mounted) {
+        setState(() => _submitError =
+            'Your answers are saved and locked. Now turn Airplane mode OFF, wait for internet, then tap Submit.');
+      }
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _submitting = true;
       _submitError = null;
     });
     try {
-      final score = await ref
-          .read(unitRepositoryProvider)!
-          .submitAttempt(hosted.id, Map.of(_answers), focusLost: _focusLost);
+      final score = await ref.read(unitRepositoryProvider)!.submitAttempt(hosted.id, Map.of(_answers),
+          focusLost: session?.leftApp ?? 0, wentOnline: session?.wentOnline ?? 0);
+      session?.clear();
       if (!mounted) return;
       ref.read(testsProvider.notifier).markTaken(hosted.id, score);
       setState(() {
@@ -251,8 +281,8 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
         body: _submitting
             ? const Center(child: CircularProgressIndicator())
             : PageBody(children: [
-                EmptyState(icon: Icons.cloud_off, title: 'Not submitted yet', message: _submitError!),
-                Center(child: FilledButton(onPressed: _submit, child: const Text('Submit again'))),
+                EmptyState(icon: Icons.cloud_upload_outlined, title: 'Not submitted yet', message: _submitError!),
+                Center(child: FilledButton(onPressed: _submit, child: const Text('Submit'))),
               ]),
       );
     }
@@ -303,7 +333,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
           ),
         ],
       ),
-      body: PageBody(children: [
+      body: _guarded(PageBody(children: [
         LinearProgressIndicator(value: (_index + 1) / _questions.length),
         const SizedBox(height: Space.lg),
         Text('Question ${_index + 1} of ${_questions.length} · ${q.subject}',
@@ -313,7 +343,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
         const SizedBox(height: Space.lg),
         RadioGroup<int>(
           groupValue: _answers[q.id],
-          onChanged: (v) => setState(() => v == null ? _answers.remove(q.id) : _answers[q.id] = v),
+          onChanged: (v) => _answer(q.id, v),
           child: Column(children: [
             for (var i = 0; i < q.options.length; i++)
               Padding(
@@ -342,8 +372,14 @@ class _QuizScreenState extends ConsumerState<QuizScreen> with WidgetsBindingObse
                 : FilledButton(onPressed: _confirmSubmit, child: const Text('Submit test')),
           ),
         ]),
-      ]),
+      ])),
     );
+  }
+
+  /// A unit test is sat in secure mode; practice is not.
+  Widget _guarded(Widget paper) {
+    final session = _session;
+    return session == null ? paper : ExamGuard(session: session, child: paper);
   }
 }
 

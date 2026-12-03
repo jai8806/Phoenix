@@ -159,7 +159,12 @@ abstract interface class UnitRepository {
   /// Marked on the server; returns the score. A cadet can submit once.
   /// For an OMR mock, pass the uploaded sheet photo and how it was read.
   Future<double> submitAttempt(String testId, Map<String, int> answers,
-      {int focusLost = 0, String? sheetPath, String? setLabel, int scanFlags = 0, int corrected = 0});
+      {int focusLost = 0,
+      int wentOnline = 0,
+      String? sheetPath,
+      String? setLabel,
+      int scanFlags = 0,
+      int corrected = 0});
 
   /// ANO / senior cadet: starts an OMR mock now; it closes after the paper and the upload window.
   Future<TestDefinition> startTest(TestDefinition test);
@@ -917,17 +922,30 @@ class SupabaseUnitRepository implements UnitRepository {
 
   @override
   Future<double> submitAttempt(String testId, Map<String, int> answers,
-      {int focusLost = 0, String? sheetPath, String? setLabel, int scanFlags = 0, int corrected = 0}) async {
+      {int focusLost = 0,
+      int wentOnline = 0,
+      String? sheetPath,
+      String? setLabel,
+      int scanFlags = 0,
+      int corrected = 0}) async {
+    final params = {
+      'tid': testId,
+      'answers': answers,
+      'focus_lost': focusLost,
+      'sheet_path': ?sheetPath,
+      'set_label': ?setLabel,
+      'scan_flags': scanFlags,
+      'corrected': corrected,
+    };
     try {
-      final score = await _client.rpc('submit_attempt', params: {
-        'tid': testId,
-        'answers': answers,
-        'focus_lost': focusLost,
-        'sheet_path': ?sheetPath,
-        'set_label': ?setLabel,
-        'scan_flags': scanFlags,
-        'corrected': corrected,
-      });
+      dynamic score;
+      try {
+        score = await _client.rpc('submit_attempt', params: {...params, if (wentOnline > 0) 'went_online': wentOnline});
+      } on PostgrestException catch (e) {
+        // A database without the secure-exam update (setup 64): submit without the count.
+        if (wentOnline == 0 || (e.code != 'PGRST202' && !e.message.contains('went_online'))) rethrow;
+        score = await _client.rpc('submit_attempt', params: params);
+      }
       return (score as num).toDouble();
     } on PostgrestException catch (e) {
       // The function's own messages are written for cadets.
@@ -996,11 +1014,16 @@ class SupabaseUnitRepository implements UnitRepository {
 
   @override
   Future<List<AttemptRecord>> testAttempts(String testId) => _guard(() async {
-        final rows = await _client
-            .from('test_attempts')
-            .select('cadet_id, score, submitted_at, focus_lost_count, sheet_path, set_label, scan_flags, corrected, '
-                'profiles(full_name, rank), attempt_answers(question_id, chosen_index)')
-            .eq('test_id', testId);
+        const cols = 'cadet_id, score, submitted_at, focus_lost_count, sheet_path, set_label, scan_flags, corrected, '
+            'profiles(full_name, rank), attempt_answers(question_id, chosen_index)';
+        List<Map<String, dynamic>> rows;
+        try {
+          rows = await _client.from('test_attempts').select('$cols, went_online_count').eq('test_id', testId);
+        } on PostgrestException catch (e) {
+          // A database without the secure-exam update (setup 64).
+          if (!_missingColumn(e)) rethrow;
+          rows = await _client.from('test_attempts').select(cols).eq('test_id', testId);
+        }
         return [for (final r in rows) attemptFromRow(r)];
       }, 'load the results');
 
@@ -1305,6 +1328,7 @@ AttemptRecord attemptFromRow(Map<String, dynamic> r) {
     score: (r['score'] as num?)?.toDouble() ?? 0,
     submittedAt: r['submitted_at'] == null ? null : _time(r['submitted_at']),
     focusLost: (r['focus_lost_count'] as num?)?.toInt() ?? 0,
+    wentOnline: (r['went_online_count'] as num?)?.toInt() ?? 0,
     sheetPath: r['sheet_path'] as String?,
     setLabel: r['set_label'] as String?,
     scanFlags: (r['scan_flags'] as num?)?.toInt() ?? 0,
