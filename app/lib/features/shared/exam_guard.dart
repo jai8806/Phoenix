@@ -7,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/platform/browser_env.dart';
 import '../../core/platform/test_env.dart';
 import '../../core/theme/tokens.dart';
 import '../../data/providers.dart';
+import 'get_app.dart';
 
 /// What the phone can do to keep an exam honest.
 abstract class ExamSecurity {
@@ -18,6 +20,10 @@ abstract class ExamSecurity {
 
   /// Blocks screenshots, recordings and Circle to Search (the Android app).
   bool get blocksCapture;
+
+  /// An Android phone on the website: exams only open in the app, where
+  /// Circle to Search is blocked.
+  bool get mustUseApp;
 
   /// Secure screen and screen pinning on or off.
   Future<void> lock(bool on);
@@ -38,6 +44,9 @@ class AndroidExamSecurity implements ExamSecurity {
 
   @override
   bool get blocksCapture => true;
+
+  @override
+  bool get mustUseApp => false;
 
   @override
   Future<void> lock(bool on) async {
@@ -62,7 +71,10 @@ class AndroidExamSecurity implements ExamSecurity {
 /// The website (iPhones, laptops): nothing to lock; the paper is hidden
 /// whenever the cadet switches away, and that is counted.
 class BasicExamSecurity implements ExamSecurity {
-  const BasicExamSecurity();
+  const BasicExamSecurity({this.mustUseApp = false});
+
+  @override
+  final bool mustUseApp;
 
   @override
   bool get checksOnline => false;
@@ -82,7 +94,7 @@ class BasicExamSecurity implements ExamSecurity {
 final examSecurityProvider = Provider<ExamSecurity>((ref) =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android && !runningUnderFlutterTest
         ? const AndroidExamSecurity()
-        : const BasicExamSecurity());
+        : BasicExamSecurity(mustUseApp: kIsWeb && androidBrowser));
 
 /// One cadet's sitting of one exam, kept on the phone so closing and
 /// reopening the app neither resets the clock nor wipes the record.
@@ -91,6 +103,7 @@ class ExamSession extends ChangeNotifier {
       : startedAt = m['startedAt'] == null ? null : DateTime.tryParse(m['startedAt'] as String),
         leftApp = (m['leftApp'] as num?)?.toInt() ?? 0,
         wentOnline = (m['wentOnline'] as num?)?.toInt() ?? 0,
+        awaySeconds = (m['awaySeconds'] as num?)?.toInt() ?? 0,
         finished = m['finished'] == true,
         answers = {for (final e in ((m['answers'] as Map?) ?? const {}).entries) '${e.key}': (e.value as num).toInt()},
         reopened = m['startedAt'] != null {
@@ -123,6 +136,9 @@ class ExamSession extends ChangeNotifier {
   int leftApp;
   int wentOnline;
 
+  /// Seconds the paper was hidden because the cadet was away from it.
+  int awaySeconds;
+
   /// Pressed Finish: the paper never opens again, even after reopening the app.
   bool finished;
 
@@ -149,6 +165,12 @@ class ExamSession extends ChangeNotifier {
     _save();
   }
 
+  void addAway(Duration d) {
+    if (d.inSeconds <= 0) return;
+    awaySeconds += d.inSeconds;
+    _save();
+  }
+
   void countWentOnline() {
     wentOnline++;
     _save();
@@ -170,6 +192,7 @@ class ExamSession extends ChangeNotifier {
       'startedAt': startedAt?.toIso8601String(),
       'leftApp': leftApp,
       'wentOnline': wentOnline,
+      'awaySeconds': awaySeconds,
       'finished': finished,
       'answers': answers,
     });
@@ -213,6 +236,7 @@ class _ExamGuardState extends ConsumerState<ExamGuard> with WidgetsBindingObserv
   bool? _online; // null until the first check
   bool _away = false;
   bool _leftCounted = false; // this time away is already counted
+  DateTime? _awaySince;
   bool _locked = false;
   bool _checking = false;
 
@@ -279,14 +303,26 @@ class _ExamGuardState extends ConsumerState<ExamGuard> with WidgetsBindingObserv
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!widget.active) return;
     final away = state != AppLifecycleState.resumed;
-    // Pulling down the notification shade only makes the app inactive; leaving
-    // it (home, recent apps, another tab) pauses or hides it.
-    if (!_leftCounted && (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) &&
-        widget.session.startedAt != null) {
+    final started = widget.session.startedAt != null;
+    // In the app, pulling down the notification shade only makes it inactive
+    // (and the screen is secure anyway); leaving it pauses or hides it. On the
+    // website, losing focus at all (another app, an overlay, another window)
+    // counts, since nothing there stops screen capture.
+    final leaving = state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        (!_security.blocksCapture && state == AppLifecycleState.inactive);
+    if (!_leftCounted && leaving && started) {
       _leftCounted = true;
       widget.session.countLeftApp();
     }
-    if (!away) _leftCounted = false;
+    final now = ref.read(clockProvider)();
+    if (away && started) _awaySince ??= now;
+    if (!away) {
+      _leftCounted = false;
+      final since = _awaySince;
+      _awaySince = null;
+      if (since != null) widget.session.addAway(now.difference(since));
+    }
     if (away != _away) setState(() => _away = away);
     if (!away) _check();
   }
@@ -319,6 +355,15 @@ class _ExamGuardState extends ConsumerState<ExamGuard> with WidgetsBindingObserv
           ),
         );
 
+    if (security.mustUseApp) {
+      return cover(
+        icon: Icons.install_mobile_outlined,
+        title: 'Use the Phoenix app',
+        message: 'On Android, exams open only in the Phoenix app, not in the browser. '
+            'Install or update the app, then open this exam there.',
+        extra: const GetTheAppCard(force: true),
+      );
+    }
     if (_away) {
       return cover(
         icon: Icons.visibility_off_outlined,
@@ -348,8 +393,56 @@ class _ExamGuardState extends ConsumerState<ExamGuard> with WidgetsBindingObserv
         ),
       );
     }
-    return widget.child;
+    final me = ref.watch(authControllerProvider);
+    return Stack(children: [
+      widget.child,
+      // Every screenshot or photo of the paper shows whose it is.
+      Positioned.fill(
+        child: IgnorePointer(
+          child: CustomPaint(
+            painter: _Watermark(
+              '${me?.displayName ?? 'Cadet'} · ${_hm(ref.watch(clockProvider)())}',
+              c.onSurface.withValues(alpha: 0.07),
+            ),
+          ),
+        ),
+      ),
+    ]);
   }
+}
+
+String _hm(DateTime t) => '${t.day}/${t.month} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+/// The cadet's name, tilted and repeated across the paper.
+class _Watermark extends CustomPainter {
+  _Watermark(this.text, this.color);
+
+  final String text;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w700)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.rotate(-0.4);
+    final stepX = tp.width + 48;
+    const stepY = 110.0;
+    final reach = size.width + size.height;
+    var row = 0;
+    for (var y = -reach; y < reach; y += stepY, row++) {
+      for (var x = -reach + (row.isOdd ? stepX / 2 : 0); x < reach; x += stepX) {
+        tp.paint(canvas, Offset(x, y));
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_Watermark old) => old.text != text || old.color != color;
 }
 
 String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);

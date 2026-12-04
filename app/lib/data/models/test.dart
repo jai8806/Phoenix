@@ -223,6 +223,7 @@ class AttemptRecord {
     this.submittedAt,
     this.focusLost = 0,
     this.wentOnline = 0,
+    this.awaySeconds = 0,
     this.sheetPath,
     this.setLabel,
     this.scanFlags = 0,
@@ -250,6 +251,9 @@ class AttemptRecord {
 
   /// Times the phone went online during a secure exam (Android app).
   final int wentOnline;
+
+  /// How long the paper was hidden because the cadet was away from it.
+  final int awaySeconds;
 }
 
 /// A score with the test it belongs to, for unit-wide averages.

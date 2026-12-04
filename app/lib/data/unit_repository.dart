@@ -161,6 +161,7 @@ abstract interface class UnitRepository {
   Future<double> submitAttempt(String testId, Map<String, int> answers,
       {int focusLost = 0,
       int wentOnline = 0,
+      int awaySeconds = 0,
       String? sheetPath,
       String? setLabel,
       int scanFlags = 0,
@@ -924,6 +925,7 @@ class SupabaseUnitRepository implements UnitRepository {
   Future<double> submitAttempt(String testId, Map<String, int> answers,
       {int focusLost = 0,
       int wentOnline = 0,
+      int awaySeconds = 0,
       String? sheetPath,
       String? setLabel,
       int scanFlags = 0,
@@ -937,14 +939,23 @@ class SupabaseUnitRepository implements UnitRepository {
       'scan_flags': scanFlags,
       'corrected': corrected,
     };
+    // Newest first; a database without setup 65 (time away) or 64 (going
+    // online) gets the answers without those counts rather than no answers.
+    final tries = [
+      {...params, if (wentOnline > 0) 'went_online': wentOnline, if (awaySeconds > 0) 'away_seconds': awaySeconds},
+      if (awaySeconds > 0) {...params, if (wentOnline > 0) 'went_online': wentOnline},
+      if (wentOnline > 0) params,
+    ];
     try {
       dynamic score;
-      try {
-        score = await _client.rpc('submit_attempt', params: {...params, if (wentOnline > 0) 'went_online': wentOnline});
-      } on PostgrestException catch (e) {
-        // A database without the secure-exam update (setup 64): submit without the count.
-        if (wentOnline == 0 || (e.code != 'PGRST202' && !e.message.contains('went_online'))) rethrow;
-        score = await _client.rpc('submit_attempt', params: params);
+      for (var i = 0;; i++) {
+        try {
+          score = await _client.rpc('submit_attempt', params: tries[i]);
+          break;
+        } on PostgrestException catch (e) {
+          final unknownParam = e.code == 'PGRST202' || e.message.contains('went_online') || e.message.contains('away_seconds');
+          if (!unknownParam || i == tries.length - 1) rethrow;
+        }
       }
       return (score as num).toDouble();
     } on PostgrestException catch (e) {
@@ -1018,11 +1029,16 @@ class SupabaseUnitRepository implements UnitRepository {
             'profiles(full_name, rank), attempt_answers(question_id, chosen_index)';
         List<Map<String, dynamic>> rows;
         try {
-          rows = await _client.from('test_attempts').select('$cols, went_online_count').eq('test_id', testId);
+          rows = await _client.from('test_attempts').select('$cols, went_online_count, away_seconds').eq('test_id', testId);
         } on PostgrestException catch (e) {
-          // A database without the secure-exam update (setup 64).
+          // A database without the secure-exam updates (setups 64 and 65).
           if (!_missingColumn(e)) rethrow;
-          rows = await _client.from('test_attempts').select(cols).eq('test_id', testId);
+          try {
+            rows = await _client.from('test_attempts').select('$cols, went_online_count').eq('test_id', testId);
+          } on PostgrestException catch (e2) {
+            if (!_missingColumn(e2)) rethrow;
+            rows = await _client.from('test_attempts').select(cols).eq('test_id', testId);
+          }
         }
         return [for (final r in rows) attemptFromRow(r)];
       }, 'load the results');
@@ -1329,6 +1345,7 @@ AttemptRecord attemptFromRow(Map<String, dynamic> r) {
     submittedAt: r['submitted_at'] == null ? null : _time(r['submitted_at']),
     focusLost: (r['focus_lost_count'] as num?)?.toInt() ?? 0,
     wentOnline: (r['went_online_count'] as num?)?.toInt() ?? 0,
+    awaySeconds: (r['away_seconds'] as num?)?.toInt() ?? 0,
     sheetPath: r['sheet_path'] as String?,
     setLabel: r['set_label'] as String?,
     scanFlags: (r['scan_flags'] as num?)?.toInt() ?? 0,

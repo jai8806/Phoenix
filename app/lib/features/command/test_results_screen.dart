@@ -151,6 +151,7 @@ class _ReportBody extends StatelessWidget {
                 if (a.setLabel != null) 'Set ${a.setLabel}',
                 if (a.focusLost > 0) 'left the app ${a.focusLost}×',
                 if (a.wentOnline > 0) 'went online ${a.wentOnline}×',
+                if (a.awaySeconds > 0) 'away ${awayText(a.awaySeconds)}',
                 if (a.scanFlags > 0) '${a.scanFlags} unclear mark${a.scanFlags == 1 ? '' : 's'}',
                 if (a.corrected > 0) '${a.corrected} confirmed by hand',
               ].join(' · ')),
@@ -310,4 +311,11 @@ Future<void> showSheetPhoto(BuildContext context, AttemptRecord a) async {
           : InteractiveViewer(maxScale: 6, child: Center(child: Image.network(url))),
     ),
   ));
+}
+
+/// "45 s", "2 min 10 s".
+String awayText(int seconds) {
+  if (seconds < 60) return '$seconds s';
+  final m = seconds ~/ 60, r = seconds % 60;
+  return r == 0 ? '$m min' : '$m min $r s';
 }

@@ -215,7 +215,9 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
     });
     try {
       final score = await ref.read(unitRepositoryProvider)!.submitAttempt(hosted.id, Map.of(_answers),
-          focusLost: session?.leftApp ?? 0, wentOnline: session?.wentOnline ?? 0);
+          focusLost: session?.leftApp ?? 0,
+          wentOnline: session?.wentOnline ?? 0,
+          awaySeconds: session?.awaySeconds ?? 0);
       session?.clear();
       if (!mounted) return;
       ref.read(testsProvider.notifier).markTaken(hosted.id, score);

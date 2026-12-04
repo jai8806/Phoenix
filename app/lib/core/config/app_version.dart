@@ -1,7 +1,7 @@
 /// This build's version. Keep in step with `version:` in pubspec.yaml
 /// (a test checks it). Bump both for every release.
-const appVersion = '0.31.0';
-const appBuild = 45;
+const appVersion = '0.32.0';
+const appBuild = 46;
 
 /// Where the Android app looks for a newer version: a small JSON file the
 /// release script publishes with the website, beside the APK.

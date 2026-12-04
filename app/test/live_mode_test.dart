@@ -277,6 +277,7 @@ class FakeUnitRepo implements UnitRepository {
 
   int lastFocusLost = 0;
   int lastWentOnline = 0;
+  int lastAwaySeconds = 0;
 
   final detailsById = <String, String?>{};
   @override
@@ -410,12 +411,14 @@ class FakeUnitRepo implements UnitRepository {
   Future<double> submitAttempt(String testId, Map<String, int> answers,
       {int focusLost = 0,
       int wentOnline = 0,
+      int awaySeconds = 0,
       String? sheetPath,
       String? setLabel,
       int scanFlags = 0,
       int corrected = 0}) async {
     lastFocusLost = focusLost;
     lastWentOnline = wentOnline;
+    lastAwaySeconds = awaySeconds;
     lastSetLabel = setLabel;
     lastScanFlags = scanFlags;
     if (failSubmit) {
@@ -519,6 +522,8 @@ class FakeExamSecurity implements ExamSecurity {
   bool get checksOnline => true;
   @override
   bool get blocksCapture => true;
+  @override
+  bool get mustUseApp => false;
   @override
   Future<void> lock(bool on) async => locks.add(on);
   @override

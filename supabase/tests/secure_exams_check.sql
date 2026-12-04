@@ -18,7 +18,7 @@ set local role authenticated;
 -- A new phone sends both counts.
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
 select submit_attempt(tid => '00000000-0000-0000-0000-0000000000e1', answers => '{"00000000-0000-0000-0000-00000000c001": 1}'::jsonb,
-                      focus_lost => 1, went_online => 2);
+                      focus_lost => 1, went_online => 2, away_seconds => 95);
 -- An old phone (no went_online) still submits.
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-000000000003';
 select submit_attempt(tid => '00000000-0000-0000-0000-0000000000e1', answers => '{}'::jsonb, focus_lost => 0);
@@ -26,6 +26,8 @@ reset role;
 do $$ begin
   if (select went_online_count from test_attempts where cadet_id = '00000000-0000-0000-0000-000000000002') <> 2 then
     raise exception 'went online not kept'; end if;
+  if (select away_seconds from test_attempts where cadet_id = '00000000-0000-0000-0000-000000000002') <> 95 then
+    raise exception 'time away not kept'; end if;
   if (select focus_lost_count from test_attempts where cadet_id = '00000000-0000-0000-0000-000000000002') <> 1 then
     raise exception 'left app not kept'; end if;
   if (select score from test_attempts where cadet_id = '00000000-0000-0000-0000-000000000002') <> 2 then

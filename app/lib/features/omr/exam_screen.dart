@@ -189,6 +189,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
                   paper: _paper!,
                   focusLost: _session.leftApp,
                   wentOnline: _session.wentOnline,
+                  awaySeconds: _session.awaySeconds,
                   closesAt: t.closesAt,
                   beforeScan: _beforeScan,
                   beforeSubmit: _beforeSubmit,
@@ -371,6 +372,7 @@ class ScanFlow extends ConsumerStatefulWidget {
     required this.focusLost,
     required this.onSubmitted,
     this.wentOnline = 0,
+    this.awaySeconds = 0,
     this.closesAt,
     this.pick,
     this.beforeScan,
@@ -382,6 +384,7 @@ class ScanFlow extends ConsumerStatefulWidget {
   final List<PaperItem> paper;
   final int focusLost;
   final int wentOnline;
+  final int awaySeconds;
   final DateTime? closesAt;
 
   /// A reason not to read the sheet yet (still online), or null to go ahead.
@@ -467,6 +470,7 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
           : await repo.submitAttempt(widget.test.id, answers,
               focusLost: widget.focusLost,
               wentOnline: widget.wentOnline,
+              awaySeconds: widget.awaySeconds,
               sheetPath: path,
               setLabel: widget.set,
               scanFlags: flags,
