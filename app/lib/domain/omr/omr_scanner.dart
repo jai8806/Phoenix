@@ -147,10 +147,82 @@ OmrScan scanOmrImage(Uint8List photo, OmrLayout layout) {
   if (longSide > target) {
     im = img.copyResize(im, width: (im.width * target / longSide).round(), interpolation: img.Interpolation.average);
   }
-  return scanGray(Gray.fromImage(im), layout);
+  final gray = Gray.fromImage(im);
+  final asTaken = scanGray(gray, layout);
+  if (_confident(asTaken)) return asTaken;
+  // A low-resolution, soft or unevenly lit photo: read an enhanced copy too
+  // and keep the better reading.
+  final enhanced = scanGray(enhanceForScan(gray, target: target), layout, enhanced: true);
+  return _better(enhanced, asTaken) ? enhanced : asTaken;
 }
 
-OmrScan scanGray(Gray g, OmrLayout layout) {
+/// Read cleanly enough not to try anything else.
+bool _confident(OmrScan s) => s.ok && s.fit >= 0.12 && s.flagged.length <= 3;
+
+/// Whether [a] is a better reading than [b]: read at all, then fewer marks to
+/// check, then a better fit.
+bool _better(OmrScan a, OmrScan b) {
+  if (a.ok != b.ok) return a.ok;
+  if (!a.ok) return false;
+  final fa = a.flagged.length, fb = b.flagged.length;
+  if (fa != fb) return fa < fb;
+  return a.fit > b.fit;
+}
+
+/// What a person would do to a poor sheet photo before reading it: enlarge
+/// a small picture, even out the lighting (shadows, a dim corner, a bright
+/// lamp) by dividing by the local background, and stretch the contrast so
+/// ink is black and paper white.
+Gray enhanceForScan(Gray g, {int target = 1600}) {
+  var src = g;
+  final long = math.max(g.width, g.height);
+  if (long < target * 0.9) {
+    // Enlarge: bilinear, so bubbles span enough pixels to read.
+    final f = target / long;
+    final w = (g.width * f).round(), h = (g.height * f).round();
+    final out = Uint8List(w * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        out[y * w + x] = g.sample(x / f, y / f).round().clamp(0, 255);
+      }
+    }
+    src = Gray(w, h, out);
+  }
+  final w = src.width, h = src.height;
+  // Local background: a wide box blur (integral image).
+  final integral = Uint32List((w + 1) * (h + 1));
+  for (var y = 0; y < h; y++) {
+    var row = 0;
+    for (var x = 0; x < w; x++) {
+      row += src.data[y * w + x];
+      integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + row;
+    }
+  }
+  final r = math.max(10, math.max(w, h) ~/ 25);
+  final flat = Float64List(w * h);
+  for (var y = 0; y < h; y++) {
+    final y0 = math.max(0, y - r), y1 = math.min(h, y + r + 1);
+    for (var x = 0; x < w; x++) {
+      final x0 = math.max(0, x - r), x1 = math.min(w, x + r + 1);
+      final sum = integral[y1 * (w + 1) + x1] - integral[y0 * (w + 1) + x1] - integral[y1 * (w + 1) + x0] + integral[y0 * (w + 1) + x0];
+      final mean = sum / ((x1 - x0) * (y1 - y0));
+      flat[y * w + x] = src.data[y * w + x] / math.max(mean, 1);
+    }
+  }
+  // Contrast: the 1st percentile to black, the 99th to white.
+  final sorted = Float64List.fromList(flat)..sort();
+  final lo = sorted[(sorted.length * 0.01).floor()], hi = sorted[(sorted.length * 0.99).floor()];
+  final span = math.max(hi - lo, 1e-6);
+  final out = Uint8List(w * h);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = ((flat[i] - lo) / span * 255).round().clamp(0, 255);
+  }
+  return Gray(w, h, out);
+}
+
+/// [enhanced]: the picture was enhanced, which darkens faint marks too, so a
+/// mark needs a wider margin before it's taken without asking the cadet.
+OmrScan scanGray(Gray g, OmrLayout layout, {bool enhanced = false}) {
   final corners = _findMarkers(g);
   if (corners == null) {
     return const OmrScan(
@@ -189,7 +261,7 @@ OmrScan scanGray(Gray g, OmrLayout layout) {
 
   final reads = <int, QuestionRead>{};
   for (final e in layout.bubbles.entries) {
-    reads[e.key] = _readQuestion(g, h, e.value);
+    reads[e.key] = _readQuestion(g, h, e.value, unclearMargin: enhanced ? 0.15 : 0.06);
   }
   final set = _readChoice(g, h, layout.setBubbles.values.toList());
   return OmrScan(
@@ -262,18 +334,59 @@ double _paperAround(Gray g, Homography h, MM c, double halfW, double halfH) {
   return math.max(40, values[(values.length * 0.9).floor().clamp(0, values.length - 1)]);
 }
 
-QuestionRead _readQuestion(Gray g, Homography h, List<MM> bubbles) {
+QuestionRead _readQuestion(Gray g, Homography h, List<MM> rowBubbles, {double unclearMargin = 0.06}) {
+  final bubbles = _snapRow(g, h, rowBubbles);
   final mid = MM((bubbles.first.x + bubbles.last.x) / 2, bubbles.first.y);
   final white = _paperAround(g, h, mid, 9.5, 2.6);
   final d = [
     for (final b in bubbles) (1 - _meanDisk(g, h, b, OmrLayout.bubbleRadius * 0.62) / white).clamp(0.0, 1.0),
   ];
-  return decideMarks(d);
+  return decideMarks(d, unclearMargin: unclearMargin);
+}
+
+/// How well printed circles sit at [bubbles] moved by (dx, dy) mm: the ring
+/// darker than just outside it (filled or not).
+double _ringFit(Gray g, Homography h, List<MM> bubbles, double dx, double dy) {
+  const steps = 12;
+  var sum = 0.0;
+  for (final b in bubbles) {
+    for (var k = 0; k < steps; k++) {
+      final a = k * 2 * math.pi / steps;
+      final cx = b.x + dx, cy = b.y + dy;
+      final (x1, y1) = h.map(cx + math.cos(a) * OmrLayout.bubbleRadius, cy + math.sin(a) * OmrLayout.bubbleRadius);
+      final (x2, y2) = h.map(cx + math.cos(a) * (OmrLayout.bubbleRadius + 0.9), cy + math.sin(a) * (OmrLayout.bubbleRadius + 0.9));
+      sum += g.sample(x2, y2) - g.sample(x1, y1);
+    }
+  }
+  return sum / (bubbles.length * steps * 255);
+}
+
+/// A row of bubbles moved onto where its printed circles really are. Paper
+/// that isn't lying flat (curled, folded, bulging) bends the grid a little
+/// away from where the corner squares put it; reading off-centre makes one
+/// mark look like two. The nudge stays under half the gap between bubbles,
+/// and is only taken when it clearly fits better.
+List<MM> _snapRow(Gray g, Homography h, List<MM> bubbles) {
+  final base = _ringFit(g, h, bubbles, 0, 0);
+  var best = base;
+  var bx = 0.0, by = 0.0;
+  for (var dy = -2.0; dy <= 2.0001; dy += 0.4) {
+    for (var dx = -1.4; dx <= 1.4001; dx += 0.35) {
+      final f = _ringFit(g, h, bubbles, dx, dy);
+      if (f > best) {
+        best = f;
+        bx = dx;
+        by = dy;
+      }
+    }
+  }
+  if (best - base < 0.02) return bubbles;
+  return [for (final b in bubbles) MM(b.x + bx, b.y + by)];
 }
 
 /// The decision from four darkness values: what was marked, and whether a
 /// person should check it.
-QuestionRead decideMarks(List<double> d) {
+QuestionRead decideMarks(List<double> d, {double unclearMargin = 0.06}) {
   final sorted = [...d]..sort();
   final base = (sorted[0] + sorted[1]) / 2; // unmarked bubbles (outline and letter)
   final threshold = math.max(0.36, base + 0.24);
@@ -287,7 +400,7 @@ QuestionRead decideMarks(List<double> d) {
   final choice = filled.single;
   final others = [for (var i = 0; i < d.length; i++) if (i != choice) d[i]]..sort();
   // A second bubble half filled or rubbed out.
-  final unclear = others.last > base + 0.14 || d[choice] < threshold + 0.06;
+  final unclear = others.last > base + 0.14 || d[choice] < threshold + unclearMargin;
   return QuestionRead(MarkState.answered, choice, d, flag: unclear ? 'unclear' : null);
 }
 

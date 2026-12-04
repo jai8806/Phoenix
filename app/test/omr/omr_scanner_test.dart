@@ -134,6 +134,57 @@ void main() {
     expect(scan.problem, contains("didn't line up"));
     expect(scan.answers, isEmpty);
   });
+
+  // Nothing read wrong without the cadet being asked to check it.
+  void expectNoSilentErrors(OmrScan scan, OmrLayout layout, Map<int, List<int>> marks) {
+    expect(scan.problem, isNull);
+    for (final n in layout.bubbles.keys) {
+      if (scan.reads[n]!.flag != null) continue;
+      expect(scan.answers[n], marks[n]?.single, reason: 'question $n');
+    }
+  }
+
+  test('paper bulging in the middle reads right: rows snap onto their bubbles', () {
+    // The old scanner, assuming flat paper, read this sheet with 34 marks to
+    // check and 2 wrong ones it didn't notice ("2x" everywhere, as on phones).
+    final layout = OmrLayout.forPattern(bCertPattern);
+    final rng = math.Random(21);
+    final marks = <int, List<int>>{for (final n in layout.bubbles.keys) if (n % 5 != 0) n: [rng.nextInt(4)]};
+    final flat = drawSheet(layout, marks, code: 2468, set: 'A1', rng: math.Random(22));
+    const ppm = 8.0;
+    final bent = img.Image(width: flat.width, height: flat.height)..clear(img.ColorRgb8(250, 250, 246));
+    for (var y = 0; y < flat.height; y++) {
+      for (var x = 0; x < flat.width; x++) {
+        // Up to 2 mm out of place mid-sheet; the corner squares stay put.
+        final lift = 2.0 * ppm * math.sin(math.pi * x / flat.width) * math.sin(math.pi * y / flat.height);
+        final sx = (x + lift * 0.7).round(), sy = (y - lift * 0.7).round();
+        if (sy >= 0 && sy < flat.height && sx >= 0 && sx < flat.width) bent.setPixel(x, y, flat.getPixel(sx, sy));
+      }
+    }
+    final scan = scanOmrImage(img.encodeJpg(bent, quality: 85), layout);
+    expectNoSilentErrors(scan, layout, marks);
+    expect(scan.flagged.length, lessThan(8));
+  });
+
+  test('a low-resolution, blurred, shadowed photo is enhanced and read; doubtful marks are still asked about', () {
+    // 300 px wide: the old scanner refused it.
+    final layout = OmrLayout.forPattern(bCertPattern);
+    final rng = math.Random(21);
+    final marks = <int, List<int>>{for (final n in layout.bubbles.keys) if (n % 5 != 0) n: [rng.nextInt(4)]};
+    var im = drawSheet(layout, marks, code: 2468, set: 'A1', rng: math.Random(22));
+    im = img.copyResize(im, width: 300, interpolation: img.Interpolation.average);
+    im = img.gaussianBlur(im, radius: 3);
+    for (final p in im) {
+      final k = 0.3 + 0.7 * math.min(1.0, p.x / (im.width * 0.6)); // a shadow on the left
+      p
+        ..r = p.r * k
+        ..g = p.g * k
+        ..b = p.b * k;
+    }
+    final scan = scanOmrImage(img.encodeJpg(im, quality: 30), layout);
+    expectNoSilentErrors(scan, layout, marks);
+    expect(scan.flagged.length, lessThan(8));
+  });
 }
 
 Gray _crop(dynamic sheet) {
