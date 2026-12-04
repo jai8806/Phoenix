@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'data/providers.dart';
+import 'features/shared/update_banner.dart';
 
 class PhoenixApp extends ConsumerWidget {
   const PhoenixApp({super.key});
@@ -17,6 +18,7 @@ class PhoenixApp extends ConsumerWidget {
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeModeProvider),
       routerConfig: ref.watch(routerProvider),
+      builder: (context, child) => UpdateWatcher(child: child ?? const SizedBox.shrink()),
     );
   }
 }

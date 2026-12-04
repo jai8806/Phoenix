@@ -239,7 +239,8 @@ class _JoinUnitScreenState extends ConsumerState<JoinUnitScreen> {
                     ],
                     const SizedBox(height: Space.lg),
                     Text(
-                      "Name not on the list, or someone picked yours? Ask your CSUO / SUO. They can add names and fix wrong picks.",
+                      "Name not on the list? If you made two Phoenix accounts, your name is already linked to the other one: "
+                      "sign out and sign in with that email. Otherwise ask your CSUO / SUO. They can add names and fix wrong picks.",
                       textAlign: TextAlign.center,
                       style: t.bodySmall?.copyWith(color: c.onSurfaceVariant),
                     ),

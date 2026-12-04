@@ -10,7 +10,6 @@ import '../../data/providers.dart';
 import '../../domain/parade_state.dart' show Mark;
 import '../../domain/training.dart';
 import '../shared/event_screen.dart';
-import '../shared/update_banner.dart';
 import '../shared/widgets.dart';
 import 'study_screens.dart';
 import '../shared/ncc_logo.dart';
@@ -51,7 +50,6 @@ class TodayScreen extends ConsumerWidget {
           const NccStripe(height: 3, width: 72),
           const SizedBox(height: Space.lg),
           const _SyncBanner(),
-          const UpdateBanner(),
           if (user?.role.canAdminister ?? false) const _CommandCard(),
           if (toReply.isNotEmpty) ...[
             SectionHeader(toReply.length == 1 ? 'Needs your reply' : 'Needs your reply (${toReply.length})'),
