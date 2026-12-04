@@ -37,6 +37,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
   Timer? _tick;
   List<PaperItem>? _paper;
   String? _loadError;
+  bool _loadingPaper = false;
   late bool _scanning = _session.finished; // the cadet chose to scan before time was up
 
   /// Leaving the app and going online, kept on the phone.
@@ -59,6 +60,8 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
       // While waiting for the ANO, check for the start every 15 seconds.
       final test = _test;
       if (test != null && test.startedAt == null && t.tick % 15 == 0) ref.read(testsProvider.notifier).reload();
+      // A paper that failed to download is tried again every 5 seconds.
+      if (test != null && _paper == null && _loadError != null && !_loadingPaper && t.tick % 5 == 0) _loadPaper(test, retry: true);
     });
   }
 
@@ -93,19 +96,41 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
 
   String get _set => setFor(ref.read(authControllerProvider)?.id ?? '', widget.testId);
 
-  Future<void> _loadPaper(TestDefinition t) async {
-    if (_paper != null || _loadError != null) return;
+  /// Downloads the paper: already in the waiting room, so it is on the phone
+  /// when the exam starts. [retry] tries again after a failure.
+  Future<void> _loadPaper(TestDefinition t, {bool retry = false}) async {
+    if (_paper != null || _loadingPaper || (_loadError != null && !retry)) return;
+    _loadingPaper = true;
     try {
       final repo = ref.read(unitRepositoryProvider);
       final questions = repo == null
           ? [for (final q in ref.read(questionBankProvider)) if (t.questionIds.contains(q.id)) q]
           : await repo.testQuestions(t.id);
       if (!mounted) return;
-      setState(() => _paper = paperFor(t, {for (final q in questions) q.id: q}, _set));
+      final paper = paperFor(t, {for (final q in questions) q.id: q}, _set);
+      if (paper.isEmpty) throw StateError('The paper came back empty. Ask your CSUO / SUO to check the mock.');
+      setState(() {
+        _paper = paper;
+        _loadError = null;
+      });
     } catch (e) {
       if (mounted) setState(() => _loadError = '$e');
+    } finally {
+      _loadingPaper = false;
     }
   }
+
+  Widget _paperError(TestDefinition t) => EmptyState(
+        icon: Icons.cloud_off,
+        title: "Couldn't load the paper",
+        message: 'Turn Airplane mode OFF and make sure the internet works: the paper has to download first. '
+            'It tries again by itself every few seconds. Once the paper shows, turn Airplane mode back on.\n\n($_loadError)',
+        action: FilledButton.icon(
+          onPressed: _loadingPaper ? null : () => _loadPaper(t, retry: true),
+          icon: const Icon(Icons.refresh),
+          label: const Text('Try again'),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -135,6 +160,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
     } else {
       switch (phase) {
         case ExamPhase.waiting:
+          _loadPaper(t); // download it now, while the phone is online
           body = _Lobby(
             test: t,
             set: _set,
@@ -144,8 +170,8 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
         case ExamPhase.paper when !_scanning:
           _loadPaper(t);
           title = '${t.title} · Set $_set';
-          body = _loadError != null
-              ? EmptyState(icon: Icons.cloud_off, title: "Couldn't load the paper", message: _loadError!)
+          body = _paper == null && _loadError != null
+              ? _paperError(t)
               : _paper == null
                   ? const Center(child: CircularProgressIndicator())
                   : ExamGuard(
@@ -180,9 +206,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
           _loadPaper(t);
           title = 'Scan your OMR sheet';
           body = _paper == null
-              ? (_loadError != null
-                  ? EmptyState(icon: Icons.cloud_off, title: "Couldn't load the paper", message: _loadError!)
-                  : const Center(child: CircularProgressIndicator()))
+              ? (_loadError != null ? _paperError(t) : const Center(child: CircularProgressIndicator()))
               : ScanFlow(
                   test: t,
                   set: _set,
