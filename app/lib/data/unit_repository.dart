@@ -167,6 +167,10 @@ abstract interface class UnitRepository {
       int scanFlags = 0,
       int corrected = 0});
 
+  /// Senior / ANO: extra time for everyone. An OMR mock gets more paper time
+  /// and/or upload time; a test in the app a later deadline. Returns the new close.
+  Future<DateTime?> extendTest(String testId, {int paperMinutes = 0, int uploadMinutes = 0});
+
   /// Senior / ANO: removes a cadet's OMR attempt so they can scan their sheet
   /// again for the next [minutes], even after the upload window. Returns until when.
   Future<DateTime> allowRescan(String testId, String cadetId, {int minutes = 30});
@@ -990,6 +994,24 @@ class SupabaseUnitRepository implements UnitRepository {
   }
 
   @override
+  Future<DateTime?> extendTest(String testId, {int paperMinutes = 0, int uploadMinutes = 0}) async {
+    try {
+      final until = await _client.rpc('extend_test',
+          params: {'tid': testId, 'paper_minutes': paperMinutes, 'upload_minutes': uploadMinutes});
+      return until == null ? null : _time(until);
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.message.contains('extend_test')) {
+        throw const UnitDataFailure('Extra time needs setup file 67 run on the database first.');
+      }
+      const known = ['Only seniors', 'Start the exam first', 'Choose how many', 'more than 10 hours'];
+      throw UnitDataFailure(known.any(e.message.contains) ? e.message : "Couldn't give extra time. Try again.");
+    } catch (e) {
+      if (e is UnitDataFailure) rethrow;
+      throw const UnitDataFailure("Couldn't give extra time. Check your connection and try again.");
+    }
+  }
+
+  @override
   Future<DateTime> allowRescan(String testId, String cadetId, {int minutes = 30}) async {
     try {
       final until = await _client.rpc('allow_rescan', params: {'tid': testId, 'cadet': cadetId, 'minutes': minutes});
@@ -1303,6 +1325,7 @@ Question questionFromRow(Map<String, dynamic> r) => Question(
       checked: r['answer_checked'] != false,
       shared: r.containsKey('unit_id') && r['unit_id'] == null,
       answerNote: r['answer_note'] as String?,
+      source: r['subject'] as String?,
     );
 
 ReviewItem reviewItemFromRow(Map<String, dynamic> r) => ReviewItem(

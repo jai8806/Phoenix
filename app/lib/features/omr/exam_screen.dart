@@ -60,6 +60,10 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
       // While waiting for the ANO, check for the start every 15 seconds.
       final test = _test;
       if (test != null && test.startedAt == null && t.tick % 15 == 0) ref.read(testsProvider.notifier).reload();
+      // Uploads closed on this phone: look every 30 seconds in case a senior gave extra time.
+      if (test != null && !test.attempted && t.tick % 30 == 0 && examPhase(test, DateTime.now()) == ExamPhase.closed) {
+        ref.read(testsProvider.notifier).reload();
+      }
       // A paper that failed to download is tried again every 5 seconds.
       if (test != null && _paper == null && _loadError != null && !_loadingPaper && t.tick % 5 == 0) _loadPaper(test, retry: true);
     });
@@ -205,9 +209,12 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
         case ExamPhase.scanning:
           _loadPaper(t);
           title = 'Scan your OMR sheet';
+          // Time ran out on this phone (not finished by choice): extra time may have been given.
+          final timeUp = phase == ExamPhase.scanning && !_scanning;
           body = _paper == null
               ? (_loadError != null ? _paperError(t) : const Center(child: CircularProgressIndicator()))
               : ScanFlow(
+                  extraTimeCheck: timeUp ? () => ref.read(testsProvider.notifier).reload() : null,
                   test: t,
                   set: _set,
                   paper: _paper!,
@@ -227,7 +234,13 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
           body = EmptyState(
             icon: Icons.event_busy_outlined,
             title: 'This exam has closed',
-            message: 'Uploads closed${t.closesAt == null ? '' : ' at ${DateFormat('h:mm a').format(t.closesAt!)}'}. Ask your CSUO / SUO if you missed it.',
+            message: 'Uploads closed${t.uploadEndsAt == null ? '' : ' at ${DateFormat('h:mm a').format(t.uploadEndsAt!)}'}. '
+                'If your CSUO / SUO gives extra time, it opens again here (keep internet on).',
+            action: OutlinedButton.icon(
+              onPressed: () => ref.read(testsProvider.notifier).reload(),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Check again'),
+            ),
           );
       }
     }
@@ -401,6 +414,7 @@ class ScanFlow extends ConsumerStatefulWidget {
     this.pick,
     this.beforeScan,
     this.beforeSubmit,
+    this.extraTimeCheck,
   });
 
   final TestDefinition test;
@@ -416,6 +430,9 @@ class ScanFlow extends ConsumerStatefulWidget {
 
   /// A reason not to submit yet (still offline), or null to go ahead.
   final Future<String?> Function()? beforeSubmit;
+
+  /// Set when the paper time ran out: asks for the latest times, in case of extra time.
+  final Future<void> Function()? extraTimeCheck;
   final void Function(Map<int, int?> sheet, double score) onSubmitted;
 
   /// Picks a photo; replaced in tests.
@@ -526,6 +543,32 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
     final scan = _scan;
     if (scan == null) {
       return PageBody(children: [
+        if (widget.extraTimeCheck != null) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(Space.md),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Time is up', style: t.titleSmall),
+                const SizedBox(height: Space.xs),
+                Text('If your ANO gave extra time: turn internet ON, tap Check, then turn Airplane mode back on '
+                    'to see the paper. Otherwise scan your sheet below.', style: t.bodySmall),
+                const SizedBox(height: Space.sm),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    await widget.extraTimeCheck!();
+                    if (mounted && widget.extraTimeCheck != null) {
+                      messenger.showSnackBar(const SnackBar(content: Text('No extra time yet. Check you are online.')));
+                    }
+                  },
+                  icon: const Icon(Icons.more_time),
+                  label: const Text('Check for extra time'),
+                ),
+              ]),
+            ),
+          ),
+          const SizedBox(height: Space.md),
+        ],
         if (widget.closesAt != null)
           Text('Upload before ${DateFormat('h:mm a').format(widget.closesAt!)}.', style: t.titleSmall?.copyWith(color: c.primary)),
         const SizedBox(height: Space.sm),

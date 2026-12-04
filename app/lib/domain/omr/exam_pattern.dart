@@ -223,6 +223,30 @@ class PatternPick {
   bool get complete => shortfall.isEmpty;
 }
 
+/// Why a question can't go in a mock, or null when it's fit: a proper
+/// four-option question at the right level, with a key we can trust.
+String? notMockReady(Question q, ExamPattern pattern, {bool allowDoubtful = false}) {
+  final opts = [for (final o in q.options) o.trim()];
+  if (opts.length != 4) return 'not four options';
+  if ({for (final o in opts) o.toLowerCase()}.length != 4) return 'repeated options';
+  for (final o in opts) {
+    if (o.isEmpty) return 'empty option';
+    if (RegExp(r'^[a-d]\)\s', caseSensitive: false).hasMatch(o)) return 'garbled option labels';
+    if (RegExp(r'(\s(of|the|and|to)|[-—–])$', caseSensitive: false).hasMatch(o)) return 'option cut off';
+  }
+  final low = opts.map((o) => o.toLowerCase()).toSet();
+  if (low.contains('true') && low.contains('false')) return 'true / false';
+  if (q.prompt.trim().length < 10) return 'question too short';
+  // A B Certificate mock follows the B Certificate papers: no C Certificate questions.
+  final source = '${q.source ?? ''} ${q.subject} ${q.explanation ?? ''}'.toLowerCase();
+  if (pattern.id == 'bcert' && (source.contains('c cert') || source.contains('ccert'))) return 'C Certificate level';
+  // The answer key: official, checked by a senior, or every AI check agreed.
+  final note = (q.answerNote ?? '').toLowerCase();
+  if (!q.checked && note.contains('disagree')) return 'answer key disputed';
+  if (!q.checked && !allowDoubtful && note.contains('worth a check')) return 'answer key unsure';
+  return null;
+}
+
 PatternPick pickForPattern(ExamPattern pattern, List<Question> bank, {Random? rng}) {
   rng ??= Random();
   final used = <String>{};
@@ -231,7 +255,17 @@ PatternPick pickForPattern(ExamPattern pattern, List<Question> bank, {Random? rn
   var n = 1;
   for (final paper in pattern.papers) {
     for (final s in paper.sections) {
-      final pool = bank.where((q) => !used.contains(q.id) && s.matches(q)).toList()..shuffle(rng);
+      final candidates = bank.where((q) => !used.contains(q.id) && s.matches(q)).toList();
+      final pool = [for (final q in candidates) if (notMockReady(q, pattern) == null) q]..shuffle(rng);
+      if (pool.length < s.count) {
+        // Short of sure questions: top up with ones whose key is only "worth a
+        // check", never with broken or disputed ones. The draft is reviewed before publishing.
+        final more = [
+          for (final q in candidates)
+            if (notMockReady(q, pattern) != null && notMockReady(q, pattern, allowDoubtful: true) == null) q,
+        ]..shuffle(rng);
+        pool.addAll(more);
+      }
       for (var i = 0; i < s.count; i++) {
         if (i < pool.length) {
           byNumber[n + i] = pool[i].id;

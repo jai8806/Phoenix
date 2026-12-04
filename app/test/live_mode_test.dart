@@ -277,6 +277,21 @@ class FakeUnitRepo implements UnitRepository {
 
   int lastFocusLost = 0;
 
+  final extensions = <(String, int, int)>[];
+  @override
+  Future<DateTime?> extendTest(String testId, {int paperMinutes = 0, int uploadMinutes = 0}) async {
+    extensions.add((testId, paperMinutes, uploadMinutes));
+    final i = testsList.indexWhere((t) => t.id == testId);
+    final t = testsList[i];
+    final closes = (t.closesAt ?? now).add(Duration(minutes: paperMinutes + uploadMinutes));
+    testsList[i] = TestDefinition(
+      id: t.id, title: t.title, durationMinutes: t.durationMinutes + (t.isOmr ? paperMinutes : 0), marking: t.marking,
+      questionIds: t.questionIds, numbers: t.numbers, mode: t.mode, pattern: t.pattern, sheetCode: t.sheetCode,
+      startedAt: t.startedAt, opensAt: t.opensAt, closesAt: closes, uploadMinutes: t.uploadMinutes, setSeed: t.setSeed,
+    );
+    return closes;
+  }
+
   final rescans = <(String, String)>[];
   @override
   Future<DateTime> allowRescan(String testId, String cadetId, {int minutes = 30}) async {
@@ -1027,6 +1042,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.rescans, [('m1', 'u1')]);
     expect(find.textContaining('can scan again until'), findsOneWidget);
+  });
+
+  testWidgets('extra time: the ANO adds paper time; a cadet whose timer ran out gets the paper back', (tester) async {
+    final repo = FakeUnitRepo()..bank.addAll(wtBank(4));
+    repo.testsList.add(TestDefinition(id: 'm1', title: 'B Cert Mock 1', durationMinutes: 180,
+        marking: const MarkingScheme(wrong: 0.5), questionIds: const ['b0', 'b1'], numbers: const [1, 2],
+        mode: TestMode.omr, pattern: 'bcert', startedAt: DateTime.now().subtract(const Duration(minutes: 182)),
+        closesAt: DateTime.now().add(const Duration(minutes: 18))));
+    repo.testQs['m1'] = repo.bank.take(2).toList();
+    final (c, _) = await pumpLive(tester, cadet, repo: repo, size: const Size(420, 1400));
+    c.read(routerProvider).push(Routes.exam('m1'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Check for extra time'), findsOneWidget);
+
+    // The ANO gives 15 more minutes of paper.
+    await repo.extendTest('m1', paperMinutes: 15);
+    await tester.tap(find.text('Check for extra time'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Check for extra time'), findsNothing);
+    expect(find.textContaining('Finished'), findsOneWidget); // the paper is back
+  });
+
+  testWidgets('a senior gives everyone extra upload time from the results', (tester) async {
+    final repo = FakeUnitRepo()..bank.addAll(wtBank(4));
+    repo.testsList.add(TestDefinition(id: 'm1', title: 'B Cert Mock 1', durationMinutes: 180,
+        marking: const MarkingScheme(wrong: 0.5), questionIds: const ['b0', 'b1'], numbers: const [1, 2],
+        mode: TestMode.omr, pattern: 'bcert', startedAt: now.subtract(const Duration(hours: 4)),
+        closesAt: now.subtract(const Duration(minutes: 30))));
+    repo.testQs['m1'] = repo.bank.take(2).toList();
+    final (c, _) = await pumpLive(tester, ano, repo: repo, size: const Size(1280, 1200));
+    c.read(routerProvider).push(Routes.testResults('m1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Extra paper time'), findsNothing); // the paper ended long ago
+    await tester.tap(find.text('Extra upload time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+ 15 minutes'));
+    await tester.pumpAndSettle();
+    expect(repo.extensions, [('m1', 0, 15)]);
+    expect(find.textContaining('Uploads now close at'), findsOneWidget);
   });
 
   testWidgets('a failed submission keeps the answers and can be sent again', (tester) async {

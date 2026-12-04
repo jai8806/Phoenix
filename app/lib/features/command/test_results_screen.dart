@@ -91,6 +91,19 @@ class _ReportBody extends StatelessWidget {
 
     return PageBody(children: [
       if (test.isOmr) ...[_OmrControls(test: test, now: now), const SizedBox(height: Space.lg)],
+      if (!test.isOmr && test.closesAt != null) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Consumer(
+            builder: (context, ref, _) => OutlinedButton.icon(
+              onPressed: () => giveExtraTime(context, ref, test, paper: false),
+              icon: const Icon(Icons.more_time),
+              label: const Text('Extend the deadline'),
+            ),
+          ),
+        ),
+        const SizedBox(height: Space.md),
+      ],
       Text(
         [
           testStatus(test, now),
@@ -292,6 +305,19 @@ class _OmrControlsState extends ConsumerState<_OmrControls> {
                 icon: const Icon(Icons.play_arrow),
                 label: Text(_busy ? 'Starting…' : 'Start exam'),
               ),
+            if (started) ...[
+              if (widget.now.isBefore(t.paperEndsAt!.add(const Duration(minutes: 30))))
+                OutlinedButton.icon(
+                  onPressed: () => giveExtraTime(context, ref, t, paper: true),
+                  icon: const Icon(Icons.more_time),
+                  label: const Text('Extra paper time'),
+                ),
+              OutlinedButton.icon(
+                onPressed: () => giveExtraTime(context, ref, t, paper: false),
+                icon: const Icon(Icons.upload_file),
+                label: const Text('Extra upload time'),
+              ),
+            ],
           ]),
         ]),
       ),
@@ -362,5 +388,41 @@ class _RescanButton extends ConsumerWidget {
         }
       },
     );
+  }
+}
+
+/// Senior / ANO: more time for everyone. [paper]: more paper time for an
+/// OMR mock (its upload window moves too); otherwise more upload time, or a
+/// later deadline for a test in the app.
+Future<void> giveExtraTime(BuildContext context, WidgetRef ref, TestDefinition t, {required bool paper}) async {
+  final repo = ref.read(unitRepositoryProvider);
+  if (repo == null) return;
+  final what = paper ? 'paper time' : (t.isOmr ? 'upload time' : 'time before the deadline');
+  final minutes = await showDialog<int>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text('Extra $what for everyone'),
+      children: [
+        for (final m in paper || t.isOmr ? const [5, 10, 15, 30] : const [15, 30, 60, 120])
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, m), child: Text('+ $m minutes')),
+      ],
+    ),
+  );
+  if (minutes == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final closes = await repo.extendTest(t.id, paperMinutes: paper ? minutes : 0, uploadMinutes: paper ? 0 : minutes);
+    await ref.read(testsProvider.notifier).reload();
+    final time = DateFormat('h:mm a');
+    final updated = ref.read(testsProvider).where((x) => x.id == t.id).firstOrNull ?? t;
+    messenger.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 8),
+      content: Text(paper
+          ? 'Paper now ends at ${time.format(updated.paperEndsAt!.toLocal())}. Cadets in Airplane mode get it when their '
+              'timer ends: tell them to turn internet on and tap "Check for extra time", then go offline again.'
+          : 'Uploads now close at ${closes == null ? '-' : time.format(closes.toLocal())}. Cadets get it as soon as they are online.'),
+    ));
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e is UnitDataFailure ? e.message : "Couldn't give extra time.")));
   }
 }

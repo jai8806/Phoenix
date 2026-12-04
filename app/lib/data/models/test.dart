@@ -9,6 +9,7 @@ class Question {
     this.checked = true,
     this.shared = false,
     this.answerNote,
+    this.source,
   }) : assert(correctIndex >= 0);
 
   final String id;
@@ -26,6 +27,9 @@ class Question {
 
   /// How the answer was set, e.g. "AI · both models agree".
   final String? answerNote;
+
+  /// Where it came from, e.g. "B Cert Paper 2026 · KAR & GOA" or "MCQ Bank · Common Subject".
+  final String? source;
 }
 
 /// How a test is marked. Negative marking is stored as a positive number

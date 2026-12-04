@@ -4,7 +4,7 @@ import 'package:phoenix/domain/omr/exam_pattern.dart';
 import 'package:phoenix/domain/omr/exam_session.dart';
 
 Question q(String id, String subject, {int correct = 0}) =>
-    Question(id: id, subject: subject, prompt: '$id?', options: const ['a', 'b', 'c', 'd'], correctIndex: correct);
+    Question(id: id, subject: subject, prompt: 'Sample question $id?', options: const ['a', 'b', 'c', 'd'], correctIndex: correct);
 
 void main() {
   final bank = [
@@ -92,5 +92,24 @@ void main() {
     final sets = [for (var i = 0; i < 200; i++) setFor('cadet$i', 'test1')];
     expect(sets.where((s) => s == 'A1').length, inInclusiveRange(70, 130));
     expect(setFor('cadet7', 'test1'), setFor('cadet7', 'test1'));
+  });
+
+  test('mocks use only proper B Certificate questions with a key we can trust', () {
+    Question q(String prompt, List<String> o, {String source = 'MCQ Bank · Common Subject', String? note, bool checked = false}) =>
+        Question(id: prompt, subject: 'General', prompt: prompt, options: o, correctIndex: 0, source: source, answerNote: note, checked: checked);
+    const four = ['Alpha', 'Bravo', 'Charlie', 'Delta'];
+    expect(notMockReady(q('A proper question?', four, note: 'AI · models agree'), bCertPattern), isNull);
+    expect(notMockReady(q('Rabies is a fatal disease.', ['True', 'False', "don't know"]), bCertPattern), 'not four options');
+    expect(notMockReady(q('Which principle?', ['Blow back', 'Bolt', 'Gas', 'gas-']), bCertPattern), 'option cut off');
+    expect(notMockReady(q('Webbing is used as?', ['Harness', 'Carrier', 'Anchor', 'All of']), bCertPattern), 'option cut off');
+    expect(notMockReady(q('Which map?', ['A) Physical', 'B) Special', 'C) Density', 'D) Political']), bCertPattern), 'garbled option labels');
+    expect(notMockReady(q('Which shape?', ['Rectangle', 'Octagon', 'Triangle', 'rectangle']), bCertPattern), 'repeated options');
+    expect(notMockReady(q('Which sec formation?', four, source: 'C Cert Paper 2024-25 (Army SD/SW)', checked: true), bCertPattern),
+        'C Certificate level');
+    expect(notMockReady(q('Which sec formation?', four, source: 'C Cert Paper 2024-25 (Army SD/SW)', checked: true), cCertPattern), isNull);
+    expect(notMockReady(q('Disputed key?', four, note: 'AI · models disagree, please check'), bCertPattern), 'answer key disputed');
+    expect(notMockReady(q('Unsure key?', four, note: 'AI · most models agree, worth a check'), bCertPattern), 'answer key unsure');
+    // A senior or the précis check confirmed it: fine.
+    expect(notMockReady(q('Unsure key?', four, note: 'AI · most models agree, worth a check', checked: true), bCertPattern), isNull);
   });
 }
