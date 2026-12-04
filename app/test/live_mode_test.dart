@@ -971,6 +971,35 @@ void main() {
     expect(ExamSession.load(null, userId: 'u1', testId: 'keep').startedAt, isNull);
   });
 
+  testWidgets('a test that is on shows at the top of Today; gone once submitted', (tester) async {
+    final repo = await repoWithTest();
+    final (c, _) = await pumpLive(tester, cadet, repo: repo);
+    expect(find.text('LIVE NOW'), findsOneWidget);
+    expect(find.text('Unit test 1'), findsOneWidget);
+    await tester.tap(find.text('Start test'));
+    await tester.pumpAndSettle();
+    await answerAll(tester, ['Alpha', 'Alpha', 'Alpha']);
+    c.read(routerProvider).go(Routes.today);
+    await tester.pumpAndSettle();
+    expect(find.text('LIVE NOW'), findsNothing);
+  });
+
+  testWidgets('an OMR mock: STARTING SOON with the waiting room, then LIVE NOW once the ANO starts it', (tester) async {
+    final repo = FakeUnitRepo()..bank.addAll(wtBank(4));
+    repo.testsList.add(TestDefinition(id: 'm1', title: 'B Cert Mock 1', durationMinutes: 180,
+        marking: const MarkingScheme(wrong: 0.5), questionIds: const ['b0', 'b1'], numbers: const [1, 2],
+        mode: TestMode.omr, pattern: 'bcert', opensAt: now.add(const Duration(hours: 1))));
+    final (c, _) = await pumpLive(tester, cadet, repo: repo);
+    expect(find.text('STARTING SOON'), findsOneWidget);
+    expect(find.text('Open the waiting room'), findsOneWidget);
+    repo.testsList[0] = repo.testsList[0].copyWith(startedAt: now.subtract(const Duration(minutes: 5)));
+    await tester.pump(const Duration(seconds: 21)); // the card looks for the start
+    await tester.pumpAndSettle();
+    expect(find.text('LIVE NOW'), findsOneWidget);
+    expect(find.textContaining('paper ends'), findsOneWidget);
+    expect(find.text('Open exam'), findsOneWidget);
+  });
+
   testWidgets('a failed submission keeps the answers and can be sent again', (tester) async {
     final repo = (await repoWithTest())..failSubmit = true;
     final (c, _) = await pumpLive(tester, cadet, repo: repo);

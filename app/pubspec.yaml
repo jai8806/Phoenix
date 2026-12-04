@@ -1,7 +1,7 @@
 name: phoenix
 description: "Phoenix — the go-to app for NCC cadets and their units."
 publish_to: 'none'
-version: 0.32.2+48
+version: 0.33.0+49
 
 environment:
   sdk: ^3.14.0
