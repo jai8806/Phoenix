@@ -14,6 +14,7 @@ import '../../data/models/test.dart';
 import '../../data/providers.dart';
 import '../../domain/omr/exam_pattern.dart';
 import '../../domain/omr/exam_session.dart';
+import '../../domain/omr/paper_cache.dart';
 import '../shared/exam_guard.dart';
 import '../shared/widgets.dart';
 import 'omr_sheet_pdf.dart';
@@ -38,6 +39,12 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
   List<PaperItem>? _paper;
   String? _loadError;
   bool _loadingPaper = false;
+
+  /// The questions by id, to lay out either set's paper.
+  Map<String, Question>? _byId;
+
+  /// The mock as last downloaded, for opening it again offline.
+  late final _cached = PaperCache.load(ref.read(sharedPreferencesProvider), widget.testId);
   late bool _scanning = _session.finished; // the cadet chose to scan before time was up
 
   /// Leaving the app and going online, kept on the phone.
@@ -49,6 +56,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
 
   // After submitting.
   Map<int, int?>? _submittedSheet;
+  List<PaperItem>? _submittedPaper;
   double? _score;
 
   @override
@@ -78,6 +86,9 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
   /// The sheet is read offline, so nobody looks answers up between the paper and the scan.
   Future<String?> _beforeScan() async {
     final security = ref.read(examSecurityProvider);
+    // Only for a cadet who read the paper in the app; one who sat it from a
+    // printed paper has nothing to look up here.
+    if (_session.startedAt == null) return null;
     if (!security.checksOnline || await security.isOnline() != true) return null;
     _session.countWentOnline();
     return 'Stay in Airplane mode until your sheet is read. Turn it back on, then take the photo. '
@@ -95,7 +106,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
     for (final t in ref.read(testsProvider)) {
       if (t.id == widget.testId) return t;
     }
-    return null;
+    return _cached?.$1; // offline: the copy kept on the phone
   }
 
   String get _set => setFor(ref.read(authControllerProvider)?.id ?? '', widget.testId);
@@ -107,13 +118,24 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
     _loadingPaper = true;
     try {
       final repo = ref.read(unitRepositoryProvider);
-      final questions = repo == null
-          ? [for (final q in ref.read(questionBankProvider)) if (t.questionIds.contains(q.id)) q]
-          : await repo.testQuestions(t.id);
+      List<Question> questions;
+      try {
+        questions = repo == null
+            ? [for (final q in ref.read(questionBankProvider)) if (t.questionIds.contains(q.id)) q]
+            : await repo.testQuestions(t.id);
+        if (questions.isNotEmpty) PaperCache.save(ref.read(sharedPreferencesProvider), t, questions);
+      } catch (_) {
+        // Offline: use the copy kept on the phone, if there is one.
+        final cached = _cached;
+        if (cached == null) rethrow;
+        questions = cached.$2;
+      }
       if (!mounted) return;
-      final paper = paperFor(t, {for (final q in questions) q.id: q}, _set);
+      final byId = {for (final q in questions) q.id: q};
+      final paper = paperFor(t, byId, _set);
       if (paper.isEmpty) throw StateError('The paper came back empty. Ask your CSUO / SUO to check the mock.');
       setState(() {
+        _byId = byId;
         _paper = paper;
         _loadError = null;
       });
@@ -149,7 +171,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
     Widget body;
     String title = t.title;
     if (_submittedSheet != null && _paper != null) {
-      body = _ResultView(test: t, paper: _paper!, sheet: _submittedSheet!, score: _score!);
+      body = _ResultView(test: t, paper: _submittedPaper ?? _paper!, sheet: _submittedSheet!, score: _score!);
     } else if (t.attempted) {
       body = EmptyState(
         icon: Icons.task_alt,
@@ -224,8 +246,10 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
                   closesAt: t.uploadEndsAt,
                   beforeScan: _beforeScan,
                   beforeSubmit: _beforeSubmit,
-                  onSubmitted: (sheet, score) => setState(() {
+                  paperForSet: (set) => _byId == null ? _paper! : paperFor(t, _byId!, set),
+                  onSubmitted: (sheet, score, set) => setState(() {
                     _session.clear();
+                    if (_byId != null) _submittedPaper = paperFor(t, _byId!, set);
                     _submittedSheet = sheet;
                     _score = score;
                   }),
@@ -415,6 +439,7 @@ class ScanFlow extends ConsumerStatefulWidget {
     this.beforeScan,
     this.beforeSubmit,
     this.extraTimeCheck,
+    this.paperForSet,
   });
 
   final TestDefinition test;
@@ -433,7 +458,10 @@ class ScanFlow extends ConsumerStatefulWidget {
 
   /// Set when the paper time ran out: asks for the latest times, in case of extra time.
   final Future<void> Function()? extraTimeCheck;
-  final void Function(Map<int, int?> sheet, double score) onSubmitted;
+  final void Function(Map<int, int?> sheet, double score, String set) onSubmitted;
+
+  /// The paper of another set, to mark a sheet against the set the cadet answered.
+  final List<PaperItem> Function(String set)? paperForSet;
 
   /// Picks a photo; replaced in tests.
   final Future<Uint8List?> Function(ImageSource source)? pick;
@@ -449,6 +477,16 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
   final Map<int, int?> _fixed = {}; // sheet number -> the cadet's reading of a flagged mark
   bool _submitting = false;
   String? _submitError;
+
+  /// The cadet's answer to "which paper did you answer from?" when the SET box is blank.
+  String? _chosenSet;
+
+  /// The set the sheet is marked against: the SET box on the sheet, else the
+  /// cadet's choice, else the set the app gave them.
+  String get _markedSet => _scan?.setLabel ?? _chosenSet ?? widget.set;
+
+  List<PaperItem> get _markedPaper =>
+      _markedSet == widget.set ? widget.paper : (widget.paperForSet?.call(_markedSet) ?? widget.paper);
 
   Future<Uint8List?> _pick(ImageSource source) async {
     if (widget.pick != null) return widget.pick!(source);
@@ -504,8 +542,9 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
       final sheet = _sheet;
       String? path;
       if (repo != null && scan.upload != null) path = await repo.uploadSheet(widget.test.id, scan.upload!);
-      final answers = answersByQuestion(widget.paper, sheet);
-      final flags = scan.flags.length + (scan.setLabel != null && scan.setLabel != widget.set ? 1 : 0);
+      final set = _markedSet;
+      final answers = answersByQuestion(_markedPaper, sheet);
+      final flags = scan.flags.length;
       final score = repo == null
           ? 0.0
           : await repo.submitAttempt(widget.test.id, answers,
@@ -513,12 +552,12 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
               wentOnline: widget.wentOnline,
               awaySeconds: widget.awaySeconds,
               sheetPath: path,
-              setLabel: widget.set,
+              setLabel: set,
               scanFlags: flags,
               corrected: _fixed.length);
       if (!mounted) return;
       ref.read(testsProvider.notifier).markTaken(widget.test.id, score);
-      widget.onSubmitted(sheet, score);
+      widget.onSubmitted(sheet, score, set);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -603,11 +642,11 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
     }
 
     final sheet = _sheet;
-    final numbers = [for (final i in widget.paper) i.number];
+    final numbers = [for (final i in _markedPaper) i.number];
     final answered = numbers.where((n) => (sheet[n] ?? -2) >= 0).length;
     final blank = numbers.where((n) => sheet[n] == null).length;
     final toCheck = scan.flags.keys.where((n) => !_fixed.containsKey(n) && numbers.contains(n)).length;
-    final setMismatch = scan.setLabel != null && scan.setLabel != widget.set;
+    final setBlank = scan.setLabel == null;
 
     return Column(children: [
       Expanded(
@@ -616,17 +655,31 @@ class _ScanFlowState extends ConsumerState<ScanFlow> {
           const SizedBox(height: Space.xs),
           Text('$answered answered · $blank blank · ${toCheck == 0 ? 'nothing to check' : '$toCheck to check'}',
               style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
-          if (setMismatch) ...[
-            const SizedBox(height: Space.sm),
+          const SizedBox(height: Space.sm),
+          if (setBlank)
             Card(
               color: c.tertiaryContainer,
-              child: ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: Text('Your sheet is marked ${scan.setLabel}, but your paper was Set ${widget.set}. '
-                    'Your answers are marked against Set ${widget.set}.'),
+              child: Padding(
+                padding: const EdgeInsets.all(Space.md),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('The SET box on your sheet is blank. Which paper did you answer from?', style: t.titleSmall),
+                  const SizedBox(height: Space.xs),
+                  Text('A printed or PDF question paper is Set A1. In the app your set was ${widget.set}.', style: t.bodySmall),
+                  const SizedBox(height: Space.sm),
+                  Wrap(spacing: Space.sm, children: [
+                    for (final s in const ['A1', 'A2'])
+                      ChoiceChip(
+                        key: ValueKey('set-$s'),
+                        label: Text('Set $s'),
+                        selected: _markedSet == s,
+                        onSelected: (_) => setState(() => _chosenSet = s),
+                      ),
+                  ]),
+                ]),
               ),
-            ),
-          ],
+            )
+          else
+            Text('Marked against Set ${scan.setLabel}, as darkened on your sheet.', style: t.bodySmall),
           if (toCheck > 0) ...[
             const SizedBox(height: Space.sm),
             Text('Tap the amber ones and choose what you marked. Only those can be changed.', style: t.bodySmall),

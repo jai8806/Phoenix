@@ -25,7 +25,7 @@ abstract class ExamSecurity {
   /// Circle to Search is blocked.
   bool get mustUseApp;
 
-  /// Secure screen and screen pinning on or off.
+  /// Secure screen on or off.
   Future<void> lock(bool on);
 
   /// True online, false offline, null when it can't tell.
@@ -50,9 +50,11 @@ class AndroidExamSecurity implements ExamSecurity {
 
   @override
   Future<void> lock(bool on) async {
+    // Secure screen only. Screen pinning was dropped: it hid the notification
+    // shade, so cadets couldn't turn Airplane mode on. Leaving the app is
+    // counted instead.
     try {
       await _channel.invokeMethod<bool>('secure', on);
-      await _channel.invokeMethod<bool>('pin', on);
     } catch (_) {
       // Never stop an exam because the phone refused.
     }

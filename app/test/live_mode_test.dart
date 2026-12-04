@@ -176,7 +176,13 @@ class FakeUnitRepo implements UnitRepository {
       ];
 
   @override
-  Future<List<Question>> testQuestions(String testId) async => testQs[testId] ?? const [];
+  Future<List<Question>> testQuestions(String testId) async {
+    if (offlineQuestions) throw const UnitDataFailure("Couldn't load the test. Check your connection and try again.");
+    return testQs[testId] ?? const [];
+  }
+
+  /// The phone is offline when the paper is asked for.
+  bool offlineQuestions = false;
 
   @override
   Future<String> createTest(NewTest t) async {
@@ -1083,6 +1089,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.extensions, [('m1', 0, 15)]);
     expect(find.textContaining('Uploads now close at'), findsOneWidget);
+  });
+
+  testWidgets('a mock opened once opens again in Airplane mode, from the copy kept on the phone', (tester) async {
+    final repo = FakeUnitRepo()..bank.addAll(wtBank(4));
+    repo.testsList.add(TestDefinition(id: 'm9', title: 'B Cert Mock 9', durationMinutes: 180,
+        marking: const MarkingScheme(wrong: 0.5), questionIds: const ['b0', 'b1'], numbers: const [1, 2],
+        mode: TestMode.omr, pattern: 'bcert', startedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+        closesAt: DateTime.now().add(const Duration(hours: 3))));
+    repo.testQs['m9'] = repo.bank.take(2).toList();
+    final (c, _) = await pumpLive(tester, cadet, repo: repo, size: const Size(420, 1400));
+    c.read(routerProvider).push(Routes.exam('m9'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining(repo.bank.first.prompt), findsOneWidget);
+    c.read(routerProvider).pop();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Airplane mode on, then the exam opened again.
+    repo.offlineQuestions = true;
+    c.read(routerProvider).push(Routes.exam('m9'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text("Couldn't load the paper"), findsNothing);
+    expect(find.textContaining(repo.bank.first.prompt), findsOneWidget);
   });
 
   testWidgets('a failed submission keeps the answers and can be sent again', (tester) async {
