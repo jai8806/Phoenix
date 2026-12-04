@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:phoenix/domain/omr/exam_pattern.dart';
 import 'package:phoenix/domain/omr/omr_layout.dart';
 import 'package:phoenix/domain/omr/omr_scanner.dart';
@@ -90,6 +91,48 @@ void main() {
     expect(scan.ok, isTrue); // the full flat sheet reads fine
     final cropped = scanGray(_crop(sheet), layout);
     expect(cropped.problem, contains('four black corner squares'));
+  });
+
+  test('a tightly cropped, low-resolution photo with corner squares cut by the edge still reads right', () {
+    final layout = OmrLayout.forPattern(bCertPattern);
+    // As a forwarded WhatsApp picture: cropped to the corner squares, 700 px wide, JPEG.
+    final rng = math.Random(11);
+    final marks = <int, List<int>>{
+      for (final n in layout.bubbles.keys)
+        if (n % 7 != 0) n: [rng.nextInt(4)],
+    };
+    final flat = drawSheet(layout, marks, code: 31337, set: 'A2', rng: math.Random(12));
+    const ppm = 8.0;
+    // As in the photo that went wrong: cropped so the right-hand squares
+    // (196.5-203.5 mm) are cut off by the photo's edge.
+    final crop = img.copyCrop(flat,
+        x: (4.0 * ppm).round(), y: (3.0 * ppm).round(), width: ((203.0 - 4.0) * ppm).round(), height: ((294.0 - 3.0) * ppm).round());
+    final small = img.copyResize(crop, width: 700, interpolation: img.Interpolation.average);
+    final scan = scanOmrImage(img.encodeJpg(small, quality: 70), layout);
+    expect(scan.problem, isNull);
+    expect(scan.sheetCode, 31337);
+    expect(scan.fit, greaterThan(minAlignment));
+    for (final n in layout.bubbles.keys) {
+      expect(scan.answers[n], marks[n]?.single, reason: 'question $n');
+    }
+  });
+
+  test('four squares with no answer grid where it should be are refused, not read', () {
+    final layout = OmrLayout.forPattern(bCertPattern);
+    // Corner squares on a blank page: they look right, but no printed bubble
+    // is where the layout expects one, as when other dark spots are taken
+    // for the corners.
+    const ppm = 8.0;
+    final page = img.Image(width: (210 * ppm).round(), height: (297 * ppm).round())..clear(img.ColorRgb8(250, 250, 246));
+    for (final f in OmrLayout.fiducials) {
+      img.fillRect(page,
+          x1: ((f.x - 3.5) * ppm).round(), y1: ((f.y - 3.5) * ppm).round(),
+          x2: ((f.x + 3.5) * ppm).round(), y2: ((f.y + 3.5) * ppm).round(), color: img.ColorRgb8(15, 15, 15));
+    }
+    final scan = scanOmrImage(img.encodeJpg(page), layout);
+    expect(scan.fit, lessThan(minAlignment));
+    expect(scan.problem, contains("didn't line up"));
+    expect(scan.answers, isEmpty);
   });
 }
 

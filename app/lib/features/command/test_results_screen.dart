@@ -12,6 +12,7 @@ import 'tests_screen.dart';
 import 'package:printing/printing.dart';
 import '../../domain/omr/exam_pattern.dart';
 import '../omr/omr_sheet_pdf.dart';
+import '../../data/unit_repository.dart';
 
 /// The questions and attempts behind one test's results.
 final testReportProvider = FutureProvider.autoDispose.family<TestReport?, String>((ref, testId) async {
@@ -163,6 +164,7 @@ class _ReportBody extends StatelessWidget {
                     icon: const Icon(Icons.image_outlined),
                     onPressed: () => showSheetPhoto(context, a),
                   ),
+                if (test.isOmr) _RescanButton(test: test, attempt: a),
               ]),
             ),
         ]),
@@ -318,4 +320,47 @@ String awayText(int seconds) {
   if (seconds < 60) return '$seconds s';
   final m = seconds ~/ 60, r = seconds % 60;
   return r == 0 ? '$m min' : '$m min $r s';
+}
+
+/// Senior / ANO: the sheet was read wrong, so let the cadet scan it again.
+class _RescanButton extends ConsumerWidget {
+  const _RescanButton({required this.test, required this.attempt});
+
+  final TestDefinition test;
+  final AttemptRecord attempt;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.watch(unitRepositoryProvider);
+    if (repo == null) return const SizedBox.shrink();
+    return IconButton(
+      tooltip: 'Allow re-scan',
+      icon: const Icon(Icons.restart_alt),
+      onPressed: () async {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Let ${attempt.cadetName} scan again?'),
+            content: const Text('Use this when the sheet photo was read wrong. Their current score is removed and they '
+                'get 30 minutes to scan the same sheet again from the app, even if uploads have closed.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Allow re-scan')),
+            ],
+          ),
+        );
+        if (ok != true || !context.mounted) return;
+        final messenger = ScaffoldMessenger.of(context);
+        try {
+          final until = await repo.allowRescan(test.id, attempt.cadetId);
+          ref.invalidate(testReportProvider(test.id));
+          messenger.showSnackBar(SnackBar(
+              content: Text('${attempt.cadetName} can scan again until ${DateFormat('h:mm a').format(until.toLocal())}. '
+                  'Tell them to open the mock from the app.')));
+        } catch (e) {
+          messenger.showSnackBar(SnackBar(content: Text(e is UnitDataFailure ? e.message : "Couldn't allow the re-scan.")));
+        }
+      },
+    );
+  }
 }

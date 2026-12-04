@@ -214,7 +214,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen> {
                   focusLost: _session.leftApp,
                   wentOnline: _session.wentOnline,
                   awaySeconds: _session.awaySeconds,
-                  closesAt: t.closesAt,
+                  closesAt: t.uploadEndsAt,
                   beforeScan: _beforeScan,
                   beforeSubmit: _beforeSubmit,
                   onSubmitted: (sheet, score) => setState(() {

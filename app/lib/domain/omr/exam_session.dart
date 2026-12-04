@@ -7,7 +7,8 @@ enum ExamPhase { waiting, paper, scanning, closed }
 ExamPhase examPhase(TestDefinition t, DateTime now) {
   if (t.startedAt == null) return ExamPhase.waiting;
   if (now.isBefore(t.paperEndsAt!)) return ExamPhase.paper;
-  if (t.closesAt == null || now.isBefore(t.closesAt!)) return ExamPhase.scanning;
+  final until = t.uploadEndsAt; // a re-scan a senior allowed can run past the close
+  if (until == null || now.isBefore(until)) return ExamPhase.scanning;
   return ExamPhase.closed;
 }
 

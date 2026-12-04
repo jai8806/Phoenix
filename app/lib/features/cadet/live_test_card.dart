@@ -110,7 +110,8 @@ class _LiveTestCardState extends ConsumerState<LiveTestCard> {
       final ends = t.paperEndsAt!;
       return now.isBefore(ends)
           ? '$set · paper ends ${time.format(ends)}'
-          : '$set · paper over: scan and upload your sheet${t.closesAt == null ? '' : ' by ${time.format(t.closesAt!)}'}';
+          : '$set · ${t.rescanUntil != null ? 're-scan allowed' : 'paper over'}: scan and upload your sheet'
+              '${t.uploadEndsAt == null ? '' : ' by ${time.format(t.uploadEndsAt!)}'}';
     }
     return '${t.questionIds.length} questions · ${t.durationMinutes} min'
         '${t.closesAt == null ? '' : ' · closes ${time.format(t.closesAt!)}'}';

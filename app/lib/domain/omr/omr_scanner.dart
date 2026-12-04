@@ -19,7 +19,7 @@ class QuestionRead {
 }
 
 class OmrScan {
-  const OmrScan({required this.reads, this.setLabel, this.sheetCode, this.problem});
+  const OmrScan({required this.reads, this.setLabel, this.sheetCode, this.problem, this.fit = 0});
 
   final Map<int, QuestionRead> reads;
   final String? setLabel;
@@ -27,6 +27,10 @@ class OmrScan {
 
   /// Set when the sheet couldn't be read at all, with advice for the cadet.
   final String? problem;
+
+  /// How well the printed bubble outlines line up with where the corner
+  /// squares say they should be (higher is better).
+  final double fit;
 
   bool get ok => problem == null;
   Iterable<int> get flagged => reads.entries.where((e) => e.value.flag != null).map((e) => e.key);
@@ -119,11 +123,17 @@ class Homography {
 class _Blob {
   int count = 0, minX = 1 << 30, minY = 1 << 30, maxX = -1, maxY = -1;
   double sumX = 0, sumY = 0, sumV = 0;
+
+  /// Set for a square cut off by the photo's edge: where its whole self would be.
+  double? cxOverride, cyOverride, sideOverride;
+
   double get mean => sumV / count;
-  double get cx => sumX / count;
-  double get cy => sumY / count;
-  int get w => maxX - minX + 1;
-  int get h => maxY - minY + 1;
+  double get cx => cxOverride ?? sumX / count;
+  double get cy => cyOverride ?? sumY / count;
+  int get visibleW => maxX - minX + 1;
+  int get visibleH => maxY - minY + 1;
+  int get w => sideOverride?.round() ?? visibleW;
+  int get h => sideOverride?.round() ?? visibleH;
 }
 
 /// Reads a photo of a Phoenix OMR sheet.
@@ -167,6 +177,15 @@ OmrScan scanGray(Gray g, OmrLayout layout) {
     }
   }
   final h = best!;
+  if (bestScore < minAlignment) {
+    return OmrScan(
+      reads: const {},
+      fit: bestScore,
+      problem: "The sheet didn't line up, so it wasn't read. Take a new photo with the camera (not a forwarded "
+          'or cropped picture): the whole sheet flat on a table, all four black corner squares inside the photo '
+          'with a little space around them.',
+    );
+  }
 
   final reads = <int, QuestionRead>{};
   for (final e in layout.bubbles.entries) {
@@ -175,6 +194,7 @@ OmrScan scanGray(Gray g, OmrLayout layout) {
   final set = _readChoice(g, h, layout.setBubbles.values.toList());
   return OmrScan(
     reads: reads,
+    fit: bestScore,
     sheetCode: code,
     setLabel: set == null ? null : layout.setBubbles.keys.elementAt(set),
   );
@@ -359,12 +379,15 @@ List<(double, double)>? _findMarkers(Gray g) {
     }
   }
   final minSide = math.min(w, h);
+  for (final b in blobs) {
+    _restoreClipped(b, w, h);
+  }
   final candidates = blobs.where((b) {
     final side = (b.w + b.h) / 2;
     if (side < minSide * 0.012 || side > minSide * 0.09) return false;
     final aspect = b.w / b.h;
     if (aspect < 0.55 || aspect > 1.8) return false;
-    if (b.count / (b.w * b.h) <= 0.62) return false;
+    if (b.count / (b.visibleW * b.visibleH) <= 0.62) return false;
     return _onWhitePaper(g, b);
   }).toList()
     ..sort((a, b) => b.count.compareTo(a.count));
@@ -410,24 +433,46 @@ List<(double, double)>? _findMarkers(Gray g) {
   return [for (var i = 0; i < 4; i++) (best[(start + i) % 4].cx, best[(start + i) % 4].cy)];
 }
 
+/// Minimum [OmrScan.fit] to trust a reading (set from real sheets: good
+/// photos score well above it, a sheet lined up on the wrong points below).
+const minAlignment = 0.05;
+
+/// A square cut off by the edge of the photo: its centre is half a side in
+/// from the edge that is still whole, not the middle of the part we see.
+void _restoreClipped(_Blob b, int w, int h) {
+  final atLeft = b.minX == 0, atRight = b.maxX == w - 1, atTop = b.minY == 0, atBottom = b.maxY == h - 1;
+  if (!(atLeft || atRight || atTop || atBottom)) return;
+  final side = math.max(b.visibleW, b.visibleH).toDouble();
+  if (atRight && !atLeft) b.cxOverride = b.minX + side / 2;
+  if (atLeft && !atRight) b.cxOverride = b.maxX - side / 2;
+  if (atBottom && !atTop) b.cyOverride = b.minY + side / 2;
+  if (atTop && !atBottom) b.cyOverride = b.maxY - side / 2;
+  b.sideOverride = side;
+}
+
 /// A corner marker is a solid black square with white paper all round it;
-/// a dark bit of table or a shadow is not.
+/// a dark bit of table or a shadow is not. Near the photo's edge only the
+/// part of the ring inside the photo is looked at.
 bool _onWhitePaper(Gray g, _Blob b) {
   final pad = ((b.w + b.h) / 2 * 0.55).round();
   final x0 = b.minX - pad, x1 = b.maxX + pad, y0 = b.minY - pad, y1 = b.maxY + pad;
-  if (x0 < 0 || y0 < 0 || x1 >= g.width || y1 >= g.height) return false;
   final ring = <int>[];
+  var total = 0;
+  void add(int x, int y) {
+    total++;
+    if (x >= 0 && y >= 0 && x < g.width && y < g.height) ring.add(g.at(x, y));
+  }
+
   final step = math.max(1, (x1 - x0) ~/ 24);
   for (var x = x0; x <= x1; x += step) {
-    ring
-      ..add(g.at(x, y0))
-      ..add(g.at(x, y1));
+    add(x, y0);
+    add(x, y1);
   }
   for (var y = y0; y <= y1; y += step) {
-    ring
-      ..add(g.at(x0, y))
-      ..add(g.at(x1, y));
+    add(x0, y);
+    add(x1, y);
   }
+  if (ring.length < total * 0.4) return false; // mostly off the photo
   ring.sort();
   final low = ring[(ring.length * 0.1).floor()];
   final median = ring[ring.length ~/ 2];

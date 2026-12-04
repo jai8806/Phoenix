@@ -276,6 +276,13 @@ class FakeUnitRepo implements UnitRepository {
   Future<void> deleteAnnouncement(String id) async => announcementsList.removeWhere((a) => a.id == id);
 
   int lastFocusLost = 0;
+
+  final rescans = <(String, String)>[];
+  @override
+  Future<DateTime> allowRescan(String testId, String cadetId, {int minutes = 30}) async {
+    rescans.add((testId, cadetId));
+    return now.add(Duration(minutes: minutes));
+  }
   int lastWentOnline = 0;
   int lastAwaySeconds = 0;
 
@@ -989,7 +996,7 @@ void main() {
     repo.testsList.add(TestDefinition(id: 'm1', title: 'B Cert Mock 1', durationMinutes: 180,
         marking: const MarkingScheme(wrong: 0.5), questionIds: const ['b0', 'b1'], numbers: const [1, 2],
         mode: TestMode.omr, pattern: 'bcert', opensAt: now.add(const Duration(hours: 1))));
-    final (c, _) = await pumpLive(tester, cadet, repo: repo);
+    await pumpLive(tester, cadet, repo: repo);
     expect(find.text('STARTING SOON'), findsOneWidget);
     expect(find.text('Open the waiting room'), findsOneWidget);
     repo.testsList[0] = repo.testsList[0].copyWith(startedAt: now.subtract(const Duration(minutes: 5)));
@@ -998,6 +1005,28 @@ void main() {
     expect(find.text('LIVE NOW'), findsOneWidget);
     expect(find.textContaining('paper ends'), findsOneWidget);
     expect(find.text('Open exam'), findsOneWidget);
+  });
+
+  testWidgets('a senior lets a cadet whose sheet was read wrong scan again', (tester) async {
+    final repo = FakeUnitRepo()..bank.addAll(wtBank(4));
+    repo.testsList.add(TestDefinition(id: 'm1', title: 'B Cert Mock 1', durationMinutes: 180,
+        marking: const MarkingScheme(wrong: 0.5), questionIds: const ['b0', 'b1'], numbers: const [1, 2],
+        mode: TestMode.omr, pattern: 'bcert', startedAt: now.subtract(const Duration(hours: 4)),
+        closesAt: now.subtract(const Duration(minutes: 30))));
+    repo.testQs['m1'] = repo.bank.take(2).toList();
+    repo.attemptsByTest['m1'] = [
+      AttemptRecord(cadetId: 'u1', cadetName: 'CDT Meera Nair', score: 14.5, answers: const {}, scanFlags: 88, corrected: 88),
+    ];
+    final (c, _) = await pumpLive(tester, ano, repo: repo, size: const Size(1280, 1200));
+    c.read(routerProvider).push(Routes.testResults('m1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Allow re-scan'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Their current score is removed'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Allow re-scan'));
+    await tester.pumpAndSettle();
+    expect(repo.rescans, [('m1', 'u1')]);
+    expect(find.textContaining('can scan again until'), findsOneWidget);
   });
 
   testWidgets('a failed submission keeps the answers and can be sent again', (tester) async {

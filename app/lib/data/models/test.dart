@@ -86,7 +86,19 @@ class TestDefinition {
     this.setSeed = 0,
     this.numbers = const [],
     this.isDraft = false,
+    this.rescanUntil,
   });
+
+  /// A senior allowed the signed-in cadet to scan their OMR sheet again, until then.
+  final DateTime? rescanUntil;
+
+  /// Sheets can be uploaded until then: the window, or a re-scan allowed later.
+  DateTime? get uploadEndsAt {
+    final r = rescanUntil, c = closesAt;
+    if (r == null) return c;
+    if (c == null) return null;
+    return r.isAfter(c) ? r : c;
+  }
 
   final String id;
 
@@ -149,6 +161,7 @@ class TestDefinition {
     List<String>? questionIds,
     List<int>? numbers,
     String? title,
+    DateTime? rescanUntil,
   }) =>
       TestDefinition(
         id: id,
@@ -169,6 +182,7 @@ class TestDefinition {
         uploadMinutes: uploadMinutes,
         setSeed: setSeed,
         numbers: numbers ?? this.numbers,
+        rescanUntil: rescanUntil ?? this.rescanUntil,
       );
 }
 

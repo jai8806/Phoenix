@@ -167,6 +167,10 @@ abstract interface class UnitRepository {
       int scanFlags = 0,
       int corrected = 0});
 
+  /// Senior / ANO: removes a cadet's OMR attempt so they can scan their sheet
+  /// again for the next [minutes], even after the upload window. Returns until when.
+  Future<DateTime> allowRescan(String testId, String cadetId, {int minutes = 30});
+
   /// ANO / senior cadet: starts an OMR mock now; it closes after the paper and the upload window.
   Future<TestDefinition> startTest(TestDefinition test);
 
@@ -558,16 +562,31 @@ class SupabaseUnitRepository implements UnitRepository {
 
   @override
   Future<List<TestDefinition>> tests() => _guard(() async {
-        final rows = await _client
-            .from('tests')
-            .select('id, title, description, duration_minutes, marks_correct, marks_wrong, opens_at, closes_at, '
-                'mode, pattern, sheet_code, started_at, upload_minutes, set_seed, is_draft, '
-                'test_questions(question_id, position), test_attempts(count)')
-            .order('created_at', ascending: false)
-            .limit(200);
+        const cols = 'id, title, description, duration_minutes, marks_correct, marks_wrong, opens_at, closes_at, '
+            'mode, pattern, sheet_code, started_at, upload_minutes, set_seed, is_draft, '
+            'test_questions(question_id, position), test_attempts(count)';
+        List<Map<String, dynamic>> rows;
+        try {
+          rows = await _client
+              .from('tests')
+              .select('$cols, test_rescans(cadet_id, until)')
+              .order('created_at', ascending: false)
+              .limit(200);
+        } on PostgrestException catch (e) {
+          // A database without re-scans (setup 66).
+          if (e.code != 'PGRST200' && !e.message.contains('test_rescans')) rethrow;
+          rows = await _client.from('tests').select(cols).order('created_at', ascending: false).limit(200);
+        }
         final mine = await _client.from('test_attempts').select('test_id, score').eq('cadet_id', _user.id);
         final scores = {for (final r in mine) r['test_id'] as String: (r['score'] as num?)?.toDouble() ?? 0};
-        return [for (final r in rows) testFromRow(r, myScore: scores[r['id']])];
+        DateTime? rescan(Map<String, dynamic> r) {
+          for (final x in (r['test_rescans'] as List?) ?? const []) {
+            final m = x as Map<String, dynamic>;
+            if (m['cadet_id'] == _user.id && m['until'] != null) return _time(m['until']);
+          }
+          return null;
+        }
+        return [for (final r in rows) testFromRow(r, myScore: scores[r['id']], rescanUntil: rescan(r))];
       }, 'load tests');
 
   @override
@@ -971,6 +990,22 @@ class SupabaseUnitRepository implements UnitRepository {
   }
 
   @override
+  Future<DateTime> allowRescan(String testId, String cadetId, {int minutes = 30}) async {
+    try {
+      final until = await _client.rpc('allow_rescan', params: {'tid': testId, 'cadet': cadetId, 'minutes': minutes});
+      return _time(until);
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.message.contains('allow_rescan')) {
+        throw const UnitDataFailure('Re-scans need setup file 66 run on the database first.');
+      }
+      throw UnitDataFailure(e.message.contains('Only seniors') ? 'Only seniors or the ANO can allow a re-scan.' : "Couldn't allow the re-scan. Try again.");
+    } catch (e) {
+      if (e is UnitDataFailure) rethrow;
+      throw const UnitDataFailure("Couldn't allow the re-scan. Check your connection and try again.");
+    }
+  }
+
+  @override
   Future<TestDefinition> startTest(TestDefinition test) => _guard(() async {
         final now = DateTime.now().toUtc();
         final closes = now.add(Duration(minutes: test.durationMinutes + test.uploadMinutes));
@@ -1280,7 +1315,7 @@ ReviewItem reviewItemFromRow(Map<String, dynamic> r) => ReviewItem(
       note: r['answer_note'] as String?,
     );
 
-TestDefinition testFromRow(Map<String, dynamic> r, {double? myScore}) {
+TestDefinition testFromRow(Map<String, dynamic> r, {double? myScore, DateTime? rescanUntil}) {
   final tq = [for (final q in r['test_questions'] as List? ?? const []) q as Map<String, dynamic>]
     ..sort((a, b) => ((a['position'] as num?) ?? 0).compareTo((b['position'] as num?) ?? 0));
   final counts = r['test_attempts'] as List?;
@@ -1302,6 +1337,7 @@ TestDefinition testFromRow(Map<String, dynamic> r, {double? myScore}) {
       wrong: (r['marks_wrong'] as num?)?.toDouble() ?? 0,
     ),
     questionIds: [for (final q in tq) q['question_id'] as String],
+    rescanUntil: rescanUntil,
     opensAt: r['opens_at'] == null ? null : _time(r['opens_at']),
     closesAt: r['closes_at'] == null ? null : _time(r['closes_at']),
     myScore: myScore,

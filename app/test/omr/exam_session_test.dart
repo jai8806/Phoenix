@@ -81,6 +81,11 @@ void main() {
     expect(examPhase(live, start.add(const Duration(minutes: 10))), ExamPhase.paper);
     expect(examPhase(live, start.add(const Duration(minutes: 185))), ExamPhase.scanning);
     expect(examPhase(live, start.add(const Duration(minutes: 201))), ExamPhase.closed);
+    // A senior allowed a re-scan after the close: scanning again until then.
+    final rescan = live.copyWith(rescanUntil: start.add(const Duration(minutes: 240)));
+    expect(examPhase(rescan, start.add(const Duration(minutes: 220))), ExamPhase.scanning);
+    expect(examPhase(rescan, start.add(const Duration(minutes: 241))), ExamPhase.closed);
+    expect(rescan.uploadEndsAt, start.add(const Duration(minutes: 240)));
   });
 
   test('sets are split between cadets and stable', () {
